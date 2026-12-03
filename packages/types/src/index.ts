@@ -537,6 +537,92 @@ export const UpdateCaseStageSchema = z.object({
 });
 export type UpdateCaseStageInput = z.infer<typeof UpdateCaseStageSchema>;
 
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Normalise a YYYY-MM-DD date string or ISO datetime to UTC ISO string (PRD-18 BR-2).
+ * Returns null when the date string is malformed or not a valid calendar date.
+ */
+export function normaliseCaseDateInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  const dateMatch = DATE_ONLY_RE.exec(trimmed);
+  if (dateMatch) {
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    const utc = new Date(Date.UTC(year, month - 1, day, 0, 0, 0, 0));
+    if (
+      utc.getUTCFullYear() !== year ||
+      utc.getUTCMonth() !== month - 1 ||
+      utc.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return utc.toISOString();
+  }
+  const isoParsed = z.string().datetime({ offset: true }).safeParse(trimmed);
+  if (isoParsed.success) {
+    return new Date(isoParsed.data).toISOString();
+  }
+  return null;
+}
+
+function caseDateField(options: { maxFutureYears?: number } = {}) {
+  return z
+    .string()
+    .nullable()
+    .optional()
+    .superRefine((value, ctx) => {
+      if (value === undefined || value === null) return;
+      const iso = normaliseCaseDateInput(value);
+      if (!iso) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Enter a valid date (YYYY-MM-DD or ISO datetime)',
+        });
+        return;
+      }
+      const parsed = new Date(iso);
+      const year = parsed.getUTCFullYear();
+      if (year < 2000) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Year must be 2000 or later',
+        });
+        return;
+      }
+      if (year > 2100) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Year must be 2100 or earlier',
+        });
+        return;
+      }
+      if (options.maxFutureYears !== undefined) {
+        const now = new Date();
+        const maxAllowed = Date.UTC(
+          now.getUTCFullYear() + options.maxFutureYears,
+          now.getUTCMonth(),
+          now.getUTCDate(),
+          23,
+          59,
+          59,
+          999,
+        );
+        if (parsed.getTime() > maxAllowed) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message: `Date cannot be more than ${options.maxFutureYears} year in the future`,
+          });
+        }
+      }
+    })
+    .transform((value) => {
+      if (value === undefined || value === null) return value;
+      return normaliseCaseDateInput(value) ?? value;
+    });
+}
+
 export const UpdateCaseSchema = z.object({
   stage: CaseStageSchema.optional(),
   propertyValue: z.number().positive().optional(),
@@ -552,17 +638,17 @@ export const UpdateCaseSchema = z.object({
   propertyId: z.string().nullable().optional(),
   lenderId: z.string().nullable().optional(),
   lenderOtherName: z.string().nullable().optional(),
-  // PRD-16: Date spine
-  aipAt: z.string().datetime().nullable().optional(),
-  submittedAt: z.string().datetime().nullable().optional(),
-  offerIssuedAt: z.string().datetime().nullable().optional(),
-  offerExpiresAt: z.string().datetime().nullable().optional(),
-  exchangeAt: z.string().datetime().nullable().optional(),
-  completionAt: z.string().datetime().nullable().optional(),
-  // PRD-16: Account strip
+  // PRD-16 / PRD-18: Date spine
+  aipAt: caseDateField({ maxFutureYears: 1 }),
+  submittedAt: caseDateField({ maxFutureYears: 1 }),
+  offerIssuedAt: caseDateField({ maxFutureYears: 1 }),
+  offerExpiresAt: caseDateField(),
+  exchangeAt: caseDateField(),
+  completionAt: caseDateField(),
+  // PRD-16 / PRD-18: Account strip
   rateType: z.string().nullable().optional(),
   monthlyPayment: z.number().nullable().optional(),
-  initialRateEndsAt: z.string().datetime().nullable().optional(),
+  initialRateEndsAt: caseDateField(),
   chargeType: z.string().nullable().optional(),
   isOffset: z.boolean().nullable().optional(),
 });
