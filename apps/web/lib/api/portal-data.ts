@@ -339,8 +339,89 @@ function buildInitialFactFind(
   };
 }
 
-export async function inviteClientToPortal(orgId: string, caseId: string, invitingUserId: string) {
+export type PortalInviteErrorCode = 'NOT_FOUND' | 'NO_EMAIL';
+
+/** Map portal invite domain errors to HTTP status and typed JSON error payload. */
+export function mapPortalInviteError(result: {
+  error: PortalInviteErrorCode;
+  message?: string;
+}): {
+  status: number;
+  body: { success: false; error: { code: PortalInviteErrorCode; message: string } };
+} {
+  if (result.error === 'NOT_FOUND') {
+    return {
+      status: 404,
+      body: {
+        success: false,
+        error: { code: 'NOT_FOUND', message: result.message ?? 'Case not found' },
+      },
+    };
+  }
+  return {
+    status: 422,
+    body: {
+      success: false,
+      error: {
+        code: 'NO_EMAIL',
+        message: result.message ?? 'This client has no email address.',
+      },
+    },
+  };
+}
+
+export interface InviteClientDeps {
+  findCase: (orgId: string, caseId: string) => Promise<{
+    id: string;
+    referenceNumber: string;
+    clientId: string;
+    assignedAdviserId: string | null;
+    client: {
+      id: string;
+      firstName: string;
+      lastName: string;
+      email: string;
+      phone: string | null;
+      employmentStatus: string;
+      annualIncome: number | null;
+    };
+    adviser: { firstName: string | null; lastName: string | null } | null;
+  } | null>;
+  enablePortal: (clientId: string, token: string) => Promise<unknown>;
+  sendInviteEmail: typeof sendEmail;
+}
+
+export async function inviteClientToPortal(
+  orgId: string,
+  caseId: string,
+  invitingUserId: string,
+  deps?: InviteClientDeps,
+) {
   try {
+    if (deps) {
+      const depCase = await deps.findCase(orgId, caseId);
+      if (!depCase) return { error: 'NOT_FOUND' as const };
+      if (!(depCase.client.email ?? '').trim()) {
+        return {
+          error: 'NO_EMAIL' as const,
+          message: 'Add an email address to this client before sending a portal invite.',
+        };
+      }
+      const token = randomUUID();
+      await deps.enablePortal(depCase.clientId, token);
+      const emailResult = await deps.sendInviteEmail({
+        to: depCase.client.email,
+        subject: `Complete your fact-find — ${depCase.referenceNumber}`,
+        body: clientPortalUrl(token),
+        html: `<a href="${clientPortalUrl(token)}">Open portal</a>`,
+      });
+      return {
+        inviteUrl: clientPortalUrl(token),
+        notifications: { email: emailResult.ok ? 'sent' : 'failed', sms: 'skipped' },
+        emailError: emailResult.ok ? undefined : emailResult.error,
+      };
+    }
+
     let caseRecord = await prisma.case.findFirst({
       where: { id: caseId, orgId },
       include: {
@@ -350,6 +431,12 @@ export async function inviteClientToPortal(orgId: string, caseId: string, inviti
     });
 
     if (!caseRecord) return { error: 'NOT_FOUND' as const };
+    if (!(caseRecord.client.email ?? '').trim()) {
+      return {
+        error: 'NO_EMAIL' as const,
+        message: 'Add an email address to this client before sending a portal invite.',
+      };
+    }
 
     if (!caseRecord.assignedAdviserId) {
       await prisma.case.update({
@@ -450,6 +537,12 @@ export async function inviteClientToPortal(orgId: string, caseId: string, inviti
     if (!caseRecord) return { error: 'NOT_FOUND' as const };
     const client = devStore.getClient(orgId, caseRecord.clientId);
     if (!client) return { error: 'NOT_FOUND' as const };
+    if (!(client.email ?? '').trim()) {
+      return {
+        error: 'NO_EMAIL' as const,
+        message: 'Add an email address to this client before sending a portal invite.',
+      };
+    }
 
     const token = randomUUID();
     devStore.updateClient(orgId, client.id, {

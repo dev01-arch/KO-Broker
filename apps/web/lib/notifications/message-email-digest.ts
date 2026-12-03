@@ -61,6 +61,9 @@ function digestDelayMs(): number {
 export async function scheduleMessageEmailDigest(
   input: ScheduleDigestInput,
 ): Promise<{ ok: true; digestId: string; alreadyPending: boolean } | { ok: false; error: string }> {
+  if (!input.recipientEmail?.trim()) {
+    return { ok: false, error: 'NO_EMAIL' };
+  }
   try {
     const existing = await prisma.messageEmailDigest.findFirst({
       where: {
@@ -246,6 +249,15 @@ export async function processDueMessageEmailDigests(
   for (const digest of due) {
     result.processed += 1;
     try {
+      if (!digest.recipientEmail?.trim()) {
+        await prisma.messageEmailDigest.update({
+          where: { id: digest.id },
+          data: { status: 'SKIPPED' },
+        });
+        result.skipped += 1;
+        continue;
+      }
+
       const stillUnread = await recipientStillHasUnread(digest);
       if (!stillUnread) {
         await prisma.messageEmailDigest.update({

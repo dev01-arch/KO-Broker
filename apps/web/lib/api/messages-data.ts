@@ -60,14 +60,16 @@ async function deliverMessageNotificationEmail(opts: {
     return;
   }
 
-  if (!client?.email) {
-    if (requireRecipient || client) {
+  if (!client?.email?.trim()) {
+    if (requireRecipient) {
       delivery.email = 'failed';
       delivery.errors?.push(
         client
           ? 'Client email address is missing'
           : 'Client email address is missing — add a Client ID to send the notification email',
       );
+    } else {
+      delivery.email = 'skipped';
     }
     return;
   }
