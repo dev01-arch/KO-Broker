@@ -3,9 +3,11 @@ import { devStore } from '@/lib/api/dev-store';
 import { isPrismaConnectionError, isPrismaUniqueConflict } from '@/lib/api/prisma-errors';
 import { validateStageTransition } from '@/lib/api/stage-transition';
 import { calculateLTV, generateReference } from '@ko/utils';
-import type { CaseStage, CaseType, UpsertFactFindInput } from '@ko/types';
+import type { CaseStage, CaseType, UpdateCaseInput, UpsertFactFindInput } from '@ko/types';
 import { caseAssignedToAdviserWhere } from '@/lib/auth/adviser-scope';
 import { checkAndSetRecommendationStale } from '@/lib/compliance/stale';
+import { logAuditEvent } from '@/lib/compliance/audit';
+import type { serializeCaseSummary } from '@/lib/api/cases';
 
 function shouldUseDevStore(error: unknown) {
   return process.env.NODE_ENV === 'development' && isPrismaConnectionError(error);
@@ -37,7 +39,10 @@ const caseListSelect = {
   selectedLender: true,
   selectedProduct: true,
   updatedAt: true,
-  // PRD-16 W6: date fields for radar filtering
+  // PRD-16 W6 / PRD-18: date fields for radar filtering & milestone display
+  aipAt: true,
+  submittedAt: true,
+  offerIssuedAt: true,
   offerExpiresAt: true,
   initialRateEndsAt: true,
   client: {
@@ -261,43 +266,46 @@ export async function getCaseForOrg(orgId: string, id: string) {
   }
 }
 
-export async function updateCaseForOrg(
-  orgId: string,
-  id: string,
-  input: {
-    stage?: CaseStage;
-    propertyValue?: number;
-    loanAmount?: number;
-    termYears?: number;
-    selectedLender?: string;
-    selectedProduct?: string;
-    selectedRate?: number;
-    selectedFee?: number;
-    adviserNotes?: string;
-    assignedAdviserId?: string | null;
-    // PRD-16: Property + Lender FK
-    propertyId?: string | null;
-    lenderId?: string | null;
-    lenderOtherName?: string | null;
-    // PRD-16: Date spine
-    aipAt?: string | null;
-    submittedAt?: string | null;
-    offerIssuedAt?: string | null;
-    offerExpiresAt?: string | null;
-    exchangeAt?: string | null;
-    completionAt?: string | null;
-    // PRD-16: Account strip
-    rateType?: string | null;
-    monthlyPayment?: number | null;
-    initialRateEndsAt?: string | null;
-    chargeType?: string | null;
-    isOffset?: boolean | null;
-  },
-  options?: { userId?: string },
-) {
-  try {
-    // Snapshot qualifying fields BEFORE update so we can detect stale triggers
-    const existing = await prisma.case.findFirst({
+export interface UpdateCaseSnapshot {
+  id: string;
+  stage: CaseStage;
+  propertyValue: number | null;
+  loanAmount: number | null;
+  termYears: number | null;
+  propertyId: string | null;
+  aipAt: Date | null;
+  submittedAt: Date | null;
+  offerIssuedAt: Date | null;
+  offerExpiresAt: Date | null;
+  exchangeAt: Date | null;
+  completionAt: Date | null;
+  initialRateEndsAt: Date | null;
+}
+
+export type UpdatedCaseRow = Parameters<typeof serializeCaseSummary>[0] & {
+  aipAt: Date | null;
+  submittedAt: Date | null;
+  offerIssuedAt: Date | null;
+  offerExpiresAt: Date | null;
+  exchangeAt: Date | null;
+  completionAt: Date | null;
+  initialRateEndsAt: Date | null;
+};
+
+export interface UpdateCaseDeps {
+  findCase: (orgId: string, id: string) => Promise<UpdateCaseSnapshot | null>;
+  findAdviser: (orgId: string, adviserId: string) => Promise<{ id: string } | null>;
+  updateCase: (
+    id: string,
+    data: Record<string, unknown>,
+  ) => Promise<UpdatedCaseRow>;
+  writeAuditLog: typeof logAuditEvent;
+  checkStale: typeof checkAndSetRecommendationStale;
+}
+
+const defaultUpdateCaseDeps: UpdateCaseDeps = {
+  findCase: (orgId, id) =>
+    prisma.case.findFirst({
       where: { id, orgId },
       select: {
         id: true,
@@ -306,8 +314,44 @@ export async function updateCaseForOrg(
         loanAmount: true,
         termYears: true,
         propertyId: true,
+        aipAt: true,
+        submittedAt: true,
+        offerIssuedAt: true,
+        offerExpiresAt: true,
+        exchangeAt: true,
+        completionAt: true,
+        initialRateEndsAt: true,
       },
-    });
+    }),
+  findAdviser: (orgId, adviserId) =>
+    prisma.user.findFirst({
+      where: { id: adviserId, orgId },
+      select: { id: true },
+    }),
+  updateCase: (id, data) =>
+    prisma.case.update({
+      where: { id },
+      data: data as never,
+      select: {
+        ...caseListSelect,
+        exchangeAt: true,
+        completionAt: true,
+      },
+    }) as never,
+  writeAuditLog: logAuditEvent,
+  checkStale: checkAndSetRecommendationStale,
+};
+
+export async function updateCaseForOrg(
+  orgId: string,
+  id: string,
+  input: UpdateCaseInput,
+  options?: { userId?: string },
+  deps: UpdateCaseDeps = defaultUpdateCaseDeps,
+) {
+  try {
+    // Snapshot qualifying fields BEFORE update so we can detect stale triggers and date changes
+    const existing = await deps.findCase(orgId, id);
     if (!existing) return { error: 'NOT_FOUND' as const };
 
     if (input.stage) {
@@ -316,10 +360,7 @@ export async function updateCaseForOrg(
     }
 
     if (input.assignedAdviserId) {
-      const adviser = await prisma.user.findFirst({
-        where: { id: input.assignedAdviserId, orgId },
-        select: { id: true },
-      });
+      const adviser = await deps.findAdviser(orgId, input.assignedAdviserId);
       if (!adviser) return { error: 'NOT_FOUND' as const, message: 'Adviser not found' };
     }
 
@@ -334,37 +375,65 @@ export async function updateCaseForOrg(
       return new Date(v);
     };
 
-    const updated = await prisma.case.update({
-      where: { id },
-      data: {
-        ...(input.stage !== undefined ? { stage: input.stage } : {}),
-        ...(input.propertyValue !== undefined ? { propertyValue: input.propertyValue } : {}),
-        ...(input.loanAmount !== undefined ? { loanAmount: input.loanAmount } : {}),
-        ...(input.termYears !== undefined ? { termYears: input.termYears } : {}),
-        ...(input.selectedLender !== undefined ? { selectedLender: input.selectedLender } : {}),
-        ...(input.selectedProduct !== undefined ? { selectedProduct: input.selectedProduct } : {}),
-        ...(input.selectedRate !== undefined ? { selectedRate: input.selectedRate } : {}),
-        ...(input.selectedFee !== undefined ? { selectedFee: input.selectedFee } : {}),
-        ...(input.adviserNotes !== undefined ? { adviserNotes: input.adviserNotes } : {}),
-        ...(input.assignedAdviserId !== undefined ? { assignedAdviserId: input.assignedAdviserId } : {}),
-        ...(ltv !== undefined ? { ltv } : {}),
-        ...(input.propertyId !== undefined ? { propertyId: input.propertyId } : {}),
-        ...(input.lenderId !== undefined ? { lenderId: input.lenderId } : {}),
-        ...(input.lenderOtherName !== undefined ? { lenderOtherName: input.lenderOtherName } : {}),
-        ...(input.aipAt !== undefined ? { aipAt: toDate(input.aipAt) } : {}),
-        ...(input.submittedAt !== undefined ? { submittedAt: toDate(input.submittedAt) } : {}),
-        ...(input.offerIssuedAt !== undefined ? { offerIssuedAt: toDate(input.offerIssuedAt) } : {}),
-        ...(input.offerExpiresAt !== undefined ? { offerExpiresAt: toDate(input.offerExpiresAt) } : {}),
-        ...(input.exchangeAt !== undefined ? { exchangeAt: toDate(input.exchangeAt) } : {}),
-        ...(input.completionAt !== undefined ? { completionAt: toDate(input.completionAt) } : {}),
-        ...(input.rateType !== undefined ? { rateType: input.rateType } : {}),
-        ...(input.monthlyPayment !== undefined ? { monthlyPayment: input.monthlyPayment } : {}),
-        ...(input.initialRateEndsAt !== undefined ? { initialRateEndsAt: toDate(input.initialRateEndsAt) } : {}),
-        ...(input.chargeType !== undefined ? { chargeType: input.chargeType } : {}),
-        ...(input.isOffset !== undefined ? { isOffset: input.isOffset } : {}),
-      },
-      select: caseListSelect,
+    const updated = await deps.updateCase(id, {
+      ...(input.stage !== undefined ? { stage: input.stage } : {}),
+      ...(input.propertyValue !== undefined ? { propertyValue: input.propertyValue } : {}),
+      ...(input.loanAmount !== undefined ? { loanAmount: input.loanAmount } : {}),
+      ...(input.termYears !== undefined ? { termYears: input.termYears } : {}),
+      ...(input.selectedLender !== undefined ? { selectedLender: input.selectedLender } : {}),
+      ...(input.selectedProduct !== undefined ? { selectedProduct: input.selectedProduct } : {}),
+      ...(input.selectedRate !== undefined ? { selectedRate: input.selectedRate } : {}),
+      ...(input.selectedFee !== undefined ? { selectedFee: input.selectedFee } : {}),
+      ...(input.adviserNotes !== undefined ? { adviserNotes: input.adviserNotes } : {}),
+      ...(input.assignedAdviserId !== undefined ? { assignedAdviserId: input.assignedAdviserId } : {}),
+      ...(ltv !== undefined ? { ltv } : {}),
+      ...(input.propertyId !== undefined ? { propertyId: input.propertyId } : {}),
+      ...(input.lenderId !== undefined ? { lenderId: input.lenderId } : {}),
+      ...(input.lenderOtherName !== undefined ? { lenderOtherName: input.lenderOtherName } : {}),
+      ...(input.aipAt !== undefined ? { aipAt: toDate(input.aipAt) } : {}),
+      ...(input.submittedAt !== undefined ? { submittedAt: toDate(input.submittedAt) } : {}),
+      ...(input.offerIssuedAt !== undefined ? { offerIssuedAt: toDate(input.offerIssuedAt) } : {}),
+      ...(input.offerExpiresAt !== undefined ? { offerExpiresAt: toDate(input.offerExpiresAt) } : {}),
+      ...(input.exchangeAt !== undefined ? { exchangeAt: toDate(input.exchangeAt) } : {}),
+      ...(input.completionAt !== undefined ? { completionAt: toDate(input.completionAt) } : {}),
+      ...(input.rateType !== undefined ? { rateType: input.rateType } : {}),
+      ...(input.monthlyPayment !== undefined ? { monthlyPayment: input.monthlyPayment } : {}),
+      ...(input.initialRateEndsAt !== undefined ? { initialRateEndsAt: toDate(input.initialRateEndsAt) } : {}),
+      ...(input.chargeType !== undefined ? { chargeType: input.chargeType } : {}),
+      ...(input.isOffset !== undefined ? { isOffset: input.isOffset } : {}),
     });
+
+    // ── PRD-18 BR-4: audit milestone date changes ─────────────────────────
+    const DATE_AUDIT_FIELDS = [
+      'aipAt',
+      'submittedAt',
+      'offerIssuedAt',
+      'offerExpiresAt',
+      'exchangeAt',
+      'completionAt',
+      'initialRateEndsAt',
+    ] as const;
+    const beforeDates: Record<string, string | null> = {};
+    const afterDates: Record<string, string | null> = {};
+    for (const field of DATE_AUDIT_FIELDS) {
+      if (input[field] === undefined) continue;
+      const prevIso = existing[field] ? existing[field].toISOString() : null;
+      const nextIso = updated[field] ? updated[field].toISOString() : null;
+      if (prevIso !== nextIso) {
+        beforeDates[field] = prevIso;
+        afterDates[field] = nextIso;
+      }
+    }
+    if (Object.keys(afterDates).length > 0) {
+      await deps.writeAuditLog({
+        orgId,
+        userId: options?.userId,
+        entityType: 'Case',
+        entityId: id,
+        action: 'CASE_DATE_UPDATED',
+        diff: { before: beforeDates, after: afterDates },
+      });
+    }
 
     // ── PRD-16 W4: stale detection ─────────────────────────────────────────
     // Detect which qualifying fields actually changed value
@@ -384,7 +453,7 @@ export async function updateCaseForOrg(
 
     if (changedFields.length > 0) {
       // Fire-and-forget — stale check reads from DB so runs after the update above
-      void checkAndSetRecommendationStale({
+      void deps.checkStale({
         orgId,
         caseId: id,
         changedFields,

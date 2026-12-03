@@ -10,6 +10,7 @@ import type {
   ClientSummary,
   DashboardBootstrapPayload,
 } from '@/lib/api/client';
+import { writeDashboardBootstrapSnapshot } from '@/lib/api/dashboard-cache';
 import {
   dashboardBootstrapQueryKey,
   LIVE_CASES_QUERY,
@@ -106,10 +107,12 @@ function patchBootstrap(
 ) {
   const old = qc.getQueryData<BootstrapCache>(dashboardBootstrapQueryKey);
   if (!old?.data) return;
+  const nextData = updater(old.data);
   qc.setQueryData(dashboardBootstrapQueryKey, {
     ...old,
-    data: updater(old.data),
+    data: nextData,
   });
+  writeDashboardBootstrapSnapshot(nextData);
 }
 
 /** Insert a newly created client into bootstrap + list caches. */
@@ -179,23 +182,49 @@ export function applyUpdatedClientToCache(qc: QueryClient, client: ClientSummary
   qc.setQueryData(['clients', client.id], { success: true as const, data: client });
 }
 
+export function recomputeRadarCounts(cases: CaseSummary[], now = Date.now()) {
+  const in14Days = new Date(now);
+  in14Days.setDate(in14Days.getDate() + 14);
+  const in90Days = new Date(now);
+  in90Days.setDate(in90Days.getDate() + 90);
+
+  const inWindow = (iso: string | undefined, endMs: number) => {
+    if (!iso) return false;
+    const at = new Date(iso).getTime();
+    return Number.isFinite(at) && at >= now && at <= endMs;
+  };
+
+  let offersEnding14d = 0;
+  let ratesEnding90d = 0;
+  for (const row of cases) {
+    if (row.stage === 'COMPLETION' || row.stage === 'ARCHIVED') continue;
+    if (inWindow(row.offerExpiresAt, in14Days.getTime())) offersEnding14d += 1;
+    if (inWindow(row.initialRateEndsAt, in90Days.getTime())) ratesEnding90d += 1;
+  }
+  return { offersEnding14d, ratesEnding90d };
+}
+
 /** Insert a newly created case into bootstrap + list caches. */
 export function applyCreatedCaseToCache(qc: QueryClient, caseRow: CaseSummary) {
-  patchBootstrap(qc, (data) => ({
-    ...data,
-    cases: prependUniqueById(data.cases, caseRow),
-    clients: data.clients.map((client) =>
-      client.id === caseRow.clientId
-        ? {
-            ...client,
-            _count: {
-              ...client._count,
-              cases: (client._count?.cases ?? 0) + 1,
-            },
-          }
-        : client,
-    ),
-  }));
+  patchBootstrap(qc, (data) => {
+    const nextCases = prependUniqueById(data.cases, caseRow);
+    return {
+      ...data,
+      cases: nextCases,
+      ...recomputeRadarCounts(nextCases),
+      clients: data.clients.map((client) =>
+        client.id === caseRow.clientId
+          ? {
+              ...client,
+              _count: {
+                ...client._count,
+                cases: (client._count?.cases ?? 0) + 1,
+              },
+            }
+          : client,
+      ),
+    };
+  });
 
   patchListCaches<CaseSummary>(
     qc,
@@ -230,12 +259,16 @@ export function applyCreatedCaseToCache(qc: QueryClient, caseRow: CaseSummary) {
   qc.setQueryData(['cases', caseRow.id], { success: true as const, data: caseRow });
 }
 
-/** Merge an updated case (e.g. stage advance) into caches. */
+/** Merge an updated case (e.g. stage advance or milestone date edit) into caches. */
 export function applyUpdatedCaseToCache(qc: QueryClient, caseRow: CaseSummary) {
-  patchBootstrap(qc, (data) => ({
-    ...data,
-    cases: replaceById(data.cases, caseRow),
-  }));
+  patchBootstrap(qc, (data) => {
+    const nextCases = replaceById(data.cases, caseRow);
+    return {
+      ...data,
+      cases: nextCases,
+      ...recomputeRadarCounts(nextCases),
+    };
+  });
 
   patchListCaches<CaseSummary>(
     qc,

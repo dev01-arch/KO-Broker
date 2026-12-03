@@ -96,6 +96,9 @@ const PIPELINE_CASE_SELECT = {
   loanAmount: true,
   ltv: true,
   updatedAt: true,
+  aipAt: true,
+  submittedAt: true,
+  offerIssuedAt: true,
   offerExpiresAt: true,
   initialRateEndsAt: true,
   client: {

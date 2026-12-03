@@ -57,6 +57,9 @@ export function serializeCaseSummary(caseRecord: {
   termYears?: number | null;
   selectedLender?: string | null;
   selectedProduct?: string | null;
+  aipAt?: Date | string | null;
+  submittedAt?: Date | string | null;
+  offerIssuedAt?: Date | string | null;
   offerExpiresAt?: Date | string | null;
   initialRateEndsAt?: Date | string | null;
   updatedAt: Date;
@@ -79,6 +82,9 @@ export function serializeCaseSummary(caseRecord: {
     termYears: caseRecord.termYears ?? undefined,
     selectedLender: caseRecord.selectedLender ?? undefined,
     selectedProduct: caseRecord.selectedProduct ?? undefined,
+    aipAt: toIso(caseRecord.aipAt),
+    submittedAt: toIso(caseRecord.submittedAt),
+    offerIssuedAt: toIso(caseRecord.offerIssuedAt),
     offerExpiresAt: toIso(caseRecord.offerExpiresAt),
     initialRateEndsAt: toIso(caseRecord.initialRateEndsAt),
     adviser: caseRecord.adviser

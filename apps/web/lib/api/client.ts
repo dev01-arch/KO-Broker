@@ -209,6 +209,9 @@ export interface CaseSummary {
   termYears?: number;
   selectedLender?: string;
   selectedProduct?: string;
+  aipAt?: string;
+  submittedAt?: string;
+  offerIssuedAt?: string;
   offerExpiresAt?: string;
   initialRateEndsAt?: string;
   adviser: CaseAdviserRef | null;
