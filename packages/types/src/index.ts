@@ -674,6 +674,9 @@ export const UpdateCaseSchema = z.object({
   selectedFee: z.number().optional(),
   adviserNotes: z.string().optional(),
   assignedAdviserId: z.string().nullable().optional(),
+  // PRD-20 / PRD-25: Flexible comparison note & existing product snapshot
+  comparisonNote: z.string().trim().max(2000).nullable().optional(),
+  existingProduct: z.lazy(() => ExistingProductSchema).nullable().optional(),
   // PRD-16: Property + Lender FK
   propertyId: z.string().nullable().optional(),
   lenderId: z.string().nullable().optional(),
@@ -1078,3 +1081,202 @@ export const CreateInfoRequestSchema = z.object({
   { message: 'Either checklistItemId or documentType is required' },
 );
 export type CreateInfoRequestInput = z.infer<typeof CreateInfoRequestSchema>;
+
+// ── PRD-25: Existing Product Snapshot (Case.existingProduct) ──────────────────
+
+export const ExistingProductSchema = z.object({
+  lenderId: z.string().min(1).optional(),
+  lenderName: z.string().trim().min(1, 'Existing lender name is required'),
+  productName: z.string().trim().max(200).optional(),
+  rateType: z.string().trim().max(60).optional(),
+  currentRate: z.number().min(0).max(50).optional(),
+  rateEndsAt: caseDateField(),
+  monthlyPayment: z.number().nonnegative().optional(),
+  outstandingBalance: z.number().nonnegative().optional(),
+  remainingTermMonths: z.number().int().positive().optional(),
+  ercAmount: z.number().nonnegative().optional(),
+  ercPct: z.number().min(0).max(100).optional(),
+  ercEndsAt: caseDateField(),
+  accountReference: z.string().trim().max(64).optional(),
+});
+export type ExistingProductInput = z.infer<typeof ExistingProductSchema>;
+
+// ── PRD-21: ProtectionPolicy Schemas ──────────────────────────────────────────
+
+export const ProtectionTypeSchema = z.enum([
+  'LIFE',
+  'INCOME_PROTECTION',
+  'CRITICAL_ILLNESS',
+  'LIFE_AND_CI',
+  'OTHER',
+]);
+export type ProtectionType = z.infer<typeof ProtectionTypeSchema>;
+
+export const ProtectionStatusSchema = z.enum([
+  'QUOTED',
+  'APPLIED',
+  'IN_FORCE',
+  'DECLINED',
+  'CANCELLED',
+]);
+export type ProtectionStatus = z.infer<typeof ProtectionStatusSchema>;
+
+export const CreateProtectionPolicySchema = z
+  .object({
+    clientId: z.string().min(1, 'Client is required'),
+    caseId: z.string().min(1).nullable().optional(),
+    type: ProtectionTypeSchema,
+    otherTypeName: z.string().trim().max(120).nullable().optional(),
+    provider: z.string().trim().max(120).nullable().optional(),
+    policyNumber: z.string().trim().max(80).nullable().optional(),
+    coverAmount: z.number().nonnegative('Cover amount must be 0 or greater').nullable().optional(),
+    monthlyPremium: z
+      .number()
+      .nonnegative('Monthly premium must be 0 or greater')
+      .nullable()
+      .optional(),
+    termYears: z.number().int().positive('Term years must be positive').nullable().optional(),
+    status: ProtectionStatusSchema.default('QUOTED'),
+    businessDoneAt: caseDateField(),
+    assignedMemberId: z.string().min(1).nullable().optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === 'OTHER' && !data.otherTypeName?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['otherTypeName'],
+        message: 'Specify the protection type when Other is selected',
+      });
+    }
+  });
+export type CreateProtectionPolicyInput = z.infer<typeof CreateProtectionPolicySchema>;
+
+export const UpdateProtectionPolicySchema = z
+  .object({
+    caseId: z.string().min(1).nullable().optional(),
+    type: ProtectionTypeSchema.optional(),
+    otherTypeName: z.string().trim().max(120).nullable().optional(),
+    provider: z.string().trim().max(120).nullable().optional(),
+    policyNumber: z.string().trim().max(80).nullable().optional(),
+    coverAmount: z.number().nonnegative('Cover amount must be 0 or greater').nullable().optional(),
+    monthlyPremium: z
+      .number()
+      .nonnegative('Monthly premium must be 0 or greater')
+      .nullable()
+      .optional(),
+    termYears: z.number().int().positive('Term years must be positive').nullable().optional(),
+    status: ProtectionStatusSchema.optional(),
+    businessDoneAt: caseDateField(),
+    assignedMemberId: z.string().min(1).nullable().optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === 'OTHER' && !data.otherTypeName?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['otherTypeName'],
+        message: 'Specify the protection type when Other is selected',
+      });
+    }
+  });
+export type UpdateProtectionPolicyInput = z.infer<typeof UpdateProtectionPolicySchema>;
+
+// ── PRD-22: CaseFee (Broker Commission & Fee Tracking) Schemas ────────────────
+
+export const FeeKindSchema = z.enum(['BROKER_FEE', 'PROC_FEE']);
+export type FeeKind = z.infer<typeof FeeKindSchema>;
+
+export const FeePayerSchema = z.enum(['CLIENT', 'LENDER']);
+export type FeePayer = z.infer<typeof FeePayerSchema>;
+
+export const FeeBasisSchema = z.enum(['FIXED', 'PERCENT_OF_LOAN']);
+export type FeeBasis = z.infer<typeof FeeBasisSchema>;
+
+export const FeeStatusSchema = z.enum([
+  'NOT_RECEIVED',
+  'PARTIALLY_RECEIVED',
+  'RECEIVED',
+  'WRITTEN_OFF',
+]);
+export type FeeStatus = z.infer<typeof FeeStatusSchema>;
+
+const MONEY_DECIMAL_STRING_RE = /^\d+(?:\.\d{1,2})?$/;
+
+const nonNegativeMoneyInput = z
+  .union([
+    z.number().nonnegative().finite(),
+    z
+      .string()
+      .trim()
+      .refine((v) => MONEY_DECIMAL_STRING_RE.test(v), 'Enter a valid non-negative GBP amount (up to 2 decimal places)'),
+  ])
+  .transform((v) => (typeof v === 'number' ? v.toFixed(2) : Number(v).toFixed(2)));
+
+const nonNegativePercentInput = z
+  .union([
+    z.number().min(0).max(100).finite(),
+    z
+      .string()
+      .trim()
+      .refine((v) => /^\d+(?:\.\d{1,4})?$/.test(v) && Number(v) <= 100, 'Enter a percentage between 0 and 100'),
+  ])
+  .transform((v) => String(v));
+
+export const CreateCaseFeeSchema = z
+  .object({
+    caseId: z.string().min(1).nullable().optional(),
+    protectionPolicyId: z.string().min(1).nullable().optional(),
+    productConsideredId: z.string().min(1).nullable().optional(),
+    feeKind: FeeKindSchema,
+    payer: FeePayerSchema.optional(),
+    basis: FeeBasisSchema.default('FIXED'),
+    amountExpected: nonNegativeMoneyInput.optional(),
+    percent: nonNegativePercentInput.nullable().optional(),
+    status: FeeStatusSchema.default('NOT_RECEIVED'),
+    amountReceived: nonNegativeMoneyInput.optional(),
+    receivedAt: caseDateField(),
+    dueAt: caseDateField(),
+    reference: z.string().trim().max(120).nullable().optional(),
+    notes: z.string().trim().max(2000).nullable().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.caseId && !data.protectionPolicyId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['caseId'],
+        message: 'Either caseId or protectionPolicyId is required',
+      });
+    }
+    if (data.basis === 'FIXED' && data.amountExpected === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['amountExpected'],
+        message: 'Expected amount is required for fixed fees',
+      });
+    }
+    if (data.basis === 'PERCENT_OF_LOAN' && (data.percent === undefined || data.percent === null)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['percent'],
+        message: 'Percentage is required for percent-of-loan fees',
+      });
+    }
+  });
+export type CreateCaseFeeInput = z.infer<typeof CreateCaseFeeSchema>;
+
+export const UpdateCaseFeeSchema = z.object({
+  productConsideredId: z.string().min(1).nullable().optional(),
+  feeKind: FeeKindSchema.optional(),
+  payer: FeePayerSchema.optional(),
+  basis: FeeBasisSchema.optional(),
+  amountExpected: nonNegativeMoneyInput.optional(),
+  percent: nonNegativePercentInput.nullable().optional(),
+  status: FeeStatusSchema.optional(),
+  amountReceived: nonNegativeMoneyInput.optional(),
+  receivedAt: caseDateField(),
+  dueAt: caseDateField(),
+  reference: z.string().trim().max(120).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
+export type UpdateCaseFeeInput = z.infer<typeof UpdateCaseFeeSchema>;

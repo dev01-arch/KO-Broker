@@ -164,6 +164,46 @@ enum InfoRequestStatus {
   CANCELLED
 }
 
+// ── PRD-21 & PRD-22: Protection & Commission enums ────────────────────────────
+
+enum ProtectionType {
+  LIFE
+  INCOME_PROTECTION
+  CRITICAL_ILLNESS
+  LIFE_AND_CI
+  OTHER
+}
+
+enum ProtectionStatus {
+  QUOTED
+  APPLIED
+  IN_FORCE
+  DECLINED
+  CANCELLED
+}
+
+enum FeeKind {
+  BROKER_FEE
+  PROC_FEE
+}
+
+enum FeePayer {
+  CLIENT
+  LENDER
+}
+
+enum FeeBasis {
+  FIXED
+  PERCENT_OF_LOAN
+}
+
+enum FeeStatus {
+  NOT_RECEIVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  WRITTEN_OFF
+}
+
 // ── Models ─────────────────────────────────────
 
 model Organisation {
@@ -189,6 +229,8 @@ model Organisation {
   cases                    Case[]
   caseIntelligenceSnapshots CaseIntelligenceSnapshot[]
   properties               Property[]
+  protectionPolicies       ProtectionPolicy[]
+  caseFees                 CaseFee[]
 
   @@map("organisations")
 }
@@ -239,9 +281,10 @@ model OrganisationMember {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  organisation Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  user         User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
-  clients      Client[]
+  organisation       Organisation @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user               User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  clients            Client[]
+  protectionPolicies ProtectionPolicy[]
 
   @@unique([orgId, email])
   @@map("organisation_members")
@@ -279,13 +322,14 @@ model Client {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  organisation   Organisation        @relation(fields: [orgId], references: [id])
-  assignedMember OrganisationMember? @relation(fields: [assignedMemberId], references: [id], onDelete: SetNull)
-  cases          Case[]
-  documents      Document[]
-  messages       Message[]
-  properties     Property[]
-  infoRequests   ClientInfoRequest[]
+  organisation       Organisation        @relation(fields: [orgId], references: [id])
+  assignedMember     OrganisationMember? @relation(fields: [assignedMemberId], references: [id], onDelete: SetNull)
+  cases              Case[]
+  documents          Document[]
+  messages           Message[]
+  properties         Property[]
+  infoRequests       ClientInfoRequest[]
+  protectionPolicies ProtectionPolicy[]
 
   @@unique([orgId, referenceNumber])
   @@map("clients")
@@ -335,6 +379,10 @@ model Case {
   recommendationStaleAt     DateTime?
   recommendationStaleReason String?
 
+  // ── Day-3 combined columns (PRD-20 & PRD-25) ──────────
+  comparisonNote            String?
+  existingProduct           Json?
+
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -352,6 +400,8 @@ model Case {
   intelligenceSnapshots CaseIntelligenceSnapshot[]
   notes              CaseNote[]
   infoRequests       ClientInfoRequest[]
+  protectionPolicies ProtectionPolicy[]
+  fees               CaseFee[]
 
   @@unique([orgId, referenceNumber])
   @@map("cases")
@@ -395,8 +445,9 @@ model ProductConsidered {
 
   createdAt         DateTime @default(now())
 
-  case   Case    @relation(fields: [caseId], references: [id])
-  lender Lender? @relation(fields: [lenderId], references: [id])
+  case   Case      @relation(fields: [caseId], references: [id])
+  lender Lender?   @relation(fields: [lenderId], references: [id])
+  fees   CaseFee[]
 
   @@map("products_considered")
 }
@@ -740,4 +791,75 @@ model CaseIntelligenceSnapshot {
   @@index([orgId, generatedAt])
   @@index([orgId, caseId])
   @@map("case_intelligence_snapshots")
+}
+
+// ── PRD-21: ProtectionPolicy ───────────────────────────────────────────────────
+
+/// Standalone insurance/protection policy linked to a client and optionally a mortgage case.
+/// No full suitability checks in Phase 1. Do not backfill from Client.insurerName.
+model ProtectionPolicy {
+  id               String           @id @default(cuid())
+  orgId            String
+  clientId         String
+  caseId           String?
+  type             ProtectionType
+  otherTypeName    String?
+  provider         String?
+  policyNumber     String?
+  coverAmount      Float?
+  monthlyPremium   Float?
+  termYears        Int?
+  status           ProtectionStatus @default(QUOTED)
+  businessDoneAt   DateTime?
+  assignedMemberId String?
+  notes            String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organisation   Organisation        @relation(fields: [orgId], references: [id])
+  client         Client              @relation(fields: [clientId], references: [id])
+  case           Case?               @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  assignedMember OrganisationMember? @relation(fields: [assignedMemberId], references: [id], onDelete: SetNull)
+  fees           CaseFee[]
+
+  @@index([orgId, clientId])
+  @@index([orgId, status])
+  @@map("protection_policies")
+}
+
+// ── PRD-22: CaseFee (Broker Commission & Fee Tracking) ─────────────────────────
+
+/// Tracks expected and received broker fees (client pays) and procuration fees (lender pays).
+/// Money columns use Decimal(12,2) / Decimal(6,4) — never Float.
+/// DB constraint enforces (caseId IS NOT NULL OR protectionPolicyId IS NOT NULL).
+model CaseFee {
+  id                  String    @id @default(cuid())
+  orgId               String
+  caseId              String?
+  protectionPolicyId  String?
+  productConsideredId String?
+  feeKind             FeeKind
+  payer               FeePayer
+  amountExpected      Decimal   @db.Decimal(12, 2)
+  basis               FeeBasis  @default(FIXED)
+  percent             Decimal?  @db.Decimal(6, 4)
+  status              FeeStatus @default(NOT_RECEIVED)
+  amountReceived      Decimal   @default(0) @db.Decimal(12, 2)
+  receivedAt          DateTime?
+  dueAt               DateTime?
+  reference           String?
+  notes               String?
+  createdBy           String
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  organisation      Organisation       @relation(fields: [orgId], references: [id])
+  case              Case?              @relation(fields: [caseId], references: [id])
+  protectionPolicy  ProtectionPolicy?  @relation(fields: [protectionPolicyId], references: [id])
+  productConsidered ProductConsidered? @relation(fields: [productConsideredId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, caseId])
+  @@index([orgId, status])
+  @@index([orgId, dueAt])
+  @@map("case_fees")
 }
