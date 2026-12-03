@@ -326,6 +326,8 @@ export interface Case extends CaseSummary {
   selectedRate?: number;
   selectedFee?: number;
   adviserNotes?: string;
+  comparisonNote?: string;
+  existingProduct?: unknown;
   assignedAdviserId?: string;
   createdAt: string;
   propertyId?: string;

@@ -71,6 +71,7 @@ export async function advanceCaseStage(
         error: 'BUSINESS_RULE_VIOLATION' as const,
         message: 'Compliance checklist verification failed for current stage.',
         details: checklist.missingItems,
+        advisoryItems: checklist.advisoryItems,
       };
     }
 
@@ -163,7 +164,7 @@ export async function advanceCaseStage(
       console.error('[NOTIFICATION ERROR] Failed to send client notifications:', err);
     }
 
-    return { case: updatedCase };
+    return { case: updatedCase, advisoryItems: checklist.advisoryItems };
   } catch (error) {
     if (shouldUseDevStore(error)) {
       const stored = devStore.updateCase(orgId, caseId, { stage: toStage });

@@ -17,6 +17,8 @@ export interface ReportPromptInput {
   productsConsidered: Record<string, unknown>[];
   selectedProduct?: Record<string, unknown> | null;
   adviserNotes?: string | null;
+  comparisonCount?: number;
+  comparisonShortfallReason?: string | null;
   isVulnerable: boolean;
 }
 
@@ -43,10 +45,13 @@ export function buildReportPrompt(input: ReportPromptInput): string {
     productsConsidered,
     selectedProduct,
     adviserNotes,
+    comparisonCount,
+    comparisonShortfallReason,
     isVulnerable,
   } = input;
 
   const sections = REQUIRED_SECTIONS[templateType];
+  const resolvedCount = comparisonCount ?? productsConsidered.length;
 
   return [
     `Template: ${templateType}.`,
@@ -54,8 +59,11 @@ export function buildReportPrompt(input: ReportPromptInput): string {
     `Use kebab-case ids derived from each section title (e.g. "Client Introduction" → "client-introduction").`,
     `Client: ${JSON.stringify(client)}.`,
     `Case: ${JSON.stringify(caseData)}.`,
-    `Products considered (${productsConsidered.length}): ${JSON.stringify(productsConsidered)}.`,
+    `Products considered (${resolvedCount}): ${JSON.stringify(productsConsidered)}.`,
     selectedProduct ? `Selected product: ${JSON.stringify(selectedProduct)}.` : 'No product selected.',
+    comparisonShortfallReason
+      ? `Broker comparison shortfall justification (explain accurately in recommendation section without inventing extra lenders): ${comparisonShortfallReason}.`
+      : '',
     adviserNotes ? `Adviser notes: ${adviserNotes}.` : 'No adviser notes.',
     `Vulnerable customer: ${isVulnerable}.`,
     isVulnerable

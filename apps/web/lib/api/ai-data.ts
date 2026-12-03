@@ -9,6 +9,7 @@ import {
   type ReportTemplate as PromptTemplate,
 } from '@/lib/ai/buildReportPrompt';
 import { callOpenRouter, isReportAiAvailable } from '@/lib/ai/azureClient';
+import { evaluateResearch } from '@/lib/cases/research-rules';
 import {
   generateReportPdfBuffer,
 } from '@/lib/pdf/generateReportPdf';
@@ -110,19 +111,68 @@ export async function listAiReportsForOrg(
   }
 }
 
-export async function createAiReportForOrg(
-  orgId: string,
-  input: { caseId: string; templateType: ReportTemplate; generatedBy?: string },
-) {
-  try {
-    const caseRecord = await prisma.case.findFirst({
-      where: { id: input.caseId, orgId },
+export interface AiReportCaseRecord {
+  id: string;
+  referenceNumber: string;
+  type: string;
+  stage: string;
+  propertyValue: number | null;
+  loanAmount: number | null;
+  ltv: number | null;
+  termYears: number | null;
+  selectedLender: string | null;
+  selectedProduct: string | null;
+  selectedRate: number | null;
+  adviserNotes: string | null;
+  comparisonNote: string | null;
+  client: { isVulnerable?: boolean | null } & Record<string, unknown>;
+  factFind: { completedAt: Date | null } | null;
+  productsConsidered: Array<{ isSelected: boolean } & Record<string, unknown>>;
+}
+
+export interface CreateAiReportDeps {
+  findCase: (orgId: string, caseId: string) => Promise<AiReportCaseRecord | null>;
+  isAiAvailable: () => boolean;
+  callModel: (messages: Array<{ role: 'system' | 'user'; content: string }>) => Promise<string>;
+  createReport: (data: {
+    caseId: string;
+    templateType: ReportTemplate;
+    status: 'DRAFT';
+    sections: Prisma.InputJsonValue;
+    generatedBy?: string;
+  }) => Promise<{ id: string } & Record<string, unknown>>;
+  writeAuditLog: typeof logAuditEvent;
+}
+
+const defaultCreateAiReportDeps: CreateAiReportDeps = {
+  findCase: (orgId, caseId) =>
+    prisma.case.findFirst({
+      where: { id: caseId, orgId },
       include: {
         client: true,
         factFind: true,
         productsConsidered: true,
       },
-    });
+    }) as Promise<AiReportCaseRecord | null>,
+  isAiAvailable: isReportAiAvailable,
+  callModel: callOpenRouter,
+  createReport: (data) =>
+    prisma.suitabilityReport.create({
+      data,
+      include: {
+        case: { select: { id: true, referenceNumber: true, clientId: true } },
+      },
+    }) as Promise<{ id: string } & Record<string, unknown>>,
+  writeAuditLog: logAuditEvent,
+};
+
+export async function createAiReportForOrg(
+  orgId: string,
+  input: { caseId: string; templateType: ReportTemplate; generatedBy?: string },
+  deps: CreateAiReportDeps = defaultCreateAiReportDeps,
+) {
+  try {
+    const caseRecord = await deps.findCase(orgId, input.caseId);
     if (!caseRecord) return { error: 'NOT_FOUND' as const };
 
     if (!caseRecord.factFind || !caseRecord.factFind.completedAt) {
@@ -132,25 +182,16 @@ export async function createAiReportForOrg(
       };
     }
 
-    if (caseRecord.productsConsidered.length < 3) {
+    const research = evaluateResearch(caseRecord);
+    if (research.blocking.length > 0) {
       return {
         error: 'BUSINESS_RULE_VIOLATION' as const,
-        message: `At least 3 products must be recorded. Found: ${caseRecord.productsConsidered.length}.`,
+        message: research.blocking[0],
+        details: research.blocking,
       };
     }
 
-    const hasSelectedProduct =
-      caseRecord.productsConsidered.some((p) => p.isSelected) ||
-      (caseRecord.selectedProduct && caseRecord.selectedLender);
-
-    if (!hasSelectedProduct) {
-      return {
-        error: 'BUSINESS_RULE_VIOLATION' as const,
-        message: 'A selected product must be confirmed before generating a report.',
-      };
-    }
-
-    if (!isReportAiAvailable()) {
+    if (!deps.isAiAvailable()) {
       return {
         error: 'SERVICE_UNAVAILABLE' as const,
         message: 'OpenRouter is not configured. Set OPENROUTER_API_KEY.',
@@ -177,29 +218,26 @@ export async function createAiReportForOrg(
       productsConsidered: caseRecord.productsConsidered as unknown as Record<string, unknown>[],
       selectedProduct: selectedProduct as unknown as Record<string, unknown> | null,
       adviserNotes: caseRecord.adviserNotes,
+      comparisonCount: research.comparisonCount,
+      comparisonShortfallReason: research.comparisonShortfallReason,
       isVulnerable: caseRecord.client.isVulnerable ?? false,
     });
 
-    const rawResponse = await callOpenRouter([
+    const rawResponse = await deps.callModel([
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userPrompt },
     ]);
     const sections = parseAiSections(rawResponse);
 
-    const report = await prisma.suitabilityReport.create({
-      data: {
-        caseId: input.caseId,
-        templateType: input.templateType,
-        status: 'DRAFT',
-        sections: sections as unknown as Prisma.InputJsonValue,
-        generatedBy: input.generatedBy,
-      },
-      include: {
-        case: { select: { id: true, referenceNumber: true, clientId: true } },
-      },
+    const report = await deps.createReport({
+      caseId: input.caseId,
+      templateType: input.templateType,
+      status: 'DRAFT',
+      sections: sections as unknown as Prisma.InputJsonValue,
+      generatedBy: input.generatedBy,
     });
 
-    await logAuditEvent({
+    await deps.writeAuditLog({
       orgId,
       userId: input.generatedBy,
       entityType: 'SuitabilityReport',
@@ -444,7 +482,7 @@ export async function approveAiReportForOrg(orgId: string, id: string, approvedB
       console.error('[NOTIFICATION ERROR] Failed to send finalisation notification:', err);
     }
 
-    return { report: finalisedReport };
+    return { report: finalisedReport, warnings: checkResult.warnings };
   } catch (error) {
     if (shouldUseDevStore(error)) {
       const devReport = devStore.approveAiReport(orgId, id, approvedBy);

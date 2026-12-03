@@ -2,8 +2,9 @@
  * POST /api/ai/generate-report
  *
  * Generates a new AI suitability report for a case.
- * Validates preconditions (fact-find complete, product selected, ≥3 products considered),
- * constructs the prompt, calls Azure AI Foundry, and stores the report as DRAFT.
+ * Validates preconditions (fact-find complete, recommended product selected,
+ * plus comparisonNote if < 3 products considered), constructs the prompt,
+ * calls OpenRouter, and stores the report as DRAFT.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -13,6 +14,7 @@ import { logAuditEvent } from '@/lib/compliance/audit';
 import { requireVisibility } from '@/lib/auth';
 import { buildReportPrompt, SYSTEM_PROMPT, type ReportTemplate as PromptTemplate } from '@/lib/ai/buildReportPrompt';
 import { callOpenRouter, AI_AVAILABLE } from '@/lib/ai/azureClient';
+import { evaluateResearch } from '@/lib/cases/research-rules';
 import { ReportTemplate } from '@ko/db';
 import { GenerateReportSchema } from '@ko/types';
 
@@ -58,32 +60,16 @@ export const POST = createHandler({
             );
         }
 
-        // Precondition: minimum 3 products considered
-        if (caseRecord.productsConsidered.length < 3) {
+        // Precondition: research rules (selected product + justification if < 3 products)
+        const research = evaluateResearch(caseRecord);
+        if (research.blocking.length > 0) {
             return NextResponse.json(
                 {
                     success: false,
                     error: {
                         code: 'BUSINESS_RULE_VIOLATION',
-                        message: `At least 3 products must be recorded. Found: ${caseRecord.productsConsidered.length}.`,
-                    },
-                },
-                { status: 422 }
-            );
-        }
-
-        // Precondition: a product must be selected
-        const hasSelectedProduct =
-            caseRecord.productsConsidered.some((p) => p.isSelected) ||
-            (caseRecord.selectedProduct && caseRecord.selectedLender);
-
-        if (!hasSelectedProduct) {
-            return NextResponse.json(
-                {
-                    success: false,
-                    error: {
-                        code: 'BUSINESS_RULE_VIOLATION',
-                        message: 'A product must be selected before generating a report.',
+                        message: research.blocking[0],
+                        details: research.blocking,
                     },
                 },
                 { status: 422 }
@@ -122,6 +108,8 @@ export const POST = createHandler({
             productsConsidered: caseRecord.productsConsidered as Record<string, unknown>[],
             selectedProduct: selectedProduct as Record<string, unknown> | null,
             adviserNotes: caseRecord.adviserNotes,
+            comparisonCount: research.comparisonCount,
+            comparisonShortfallReason: research.comparisonShortfallReason,
             isVulnerable: caseRecord.client.isVulnerable ?? false,
         });
 

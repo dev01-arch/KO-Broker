@@ -1,6 +1,7 @@
 import { CaseStage } from '@ko/db';
 import { caseStageToComplianceAdvanceTarget } from '@ko/utils';
 import { prisma } from '../db';
+import { evaluateResearch } from '@/lib/cases/research-rules';
 
 export type ComplianceStage = 'INITIAL_DISCLOSURE' | 'FACT_FIND' | 'RESEARCH' | 'ESIS' | 'SUITABILITY_REPORT';
 
@@ -33,7 +34,32 @@ export const CASE_TO_COMPLIANCE_STAGE: Record<CaseStage, ComplianceStage | null>
 export interface ChecklistResult {
     isComplete: boolean;
     missingItems: string[];
+    advisoryItems: string[];
 }
+
+export interface VerifyStageChecklistDeps {
+    findResearchCase: (caseId: string, orgId: string) => Promise<{
+        selectedProduct: string | null;
+        selectedLender: string | null;
+        comparisonNote: string | null;
+        productsConsidered: Array<{ isSelected: boolean }>;
+    } | null>;
+}
+
+const defaultWorkflowDeps: VerifyStageChecklistDeps = {
+    findResearchCase: (caseId, orgId) =>
+        prisma.case.findFirst({
+            where: { id: caseId, orgId },
+            select: {
+                selectedProduct: true,
+                selectedLender: true,
+                comparisonNote: true,
+                productsConsidered: {
+                    select: { isSelected: true },
+                },
+            },
+        }),
+};
 
 /**
  * verifyStageChecklist — checks compliance items for the current stage.
@@ -41,9 +67,11 @@ export interface ChecklistResult {
 export async function verifyStageChecklist(
     caseId: string,
     orgId: string,
-    currentStage: ComplianceStage
+    currentStage: ComplianceStage,
+    deps: VerifyStageChecklistDeps = defaultWorkflowDeps,
 ): Promise<ChecklistResult> {
     const missingItems: string[] = [];
+    const advisoryItems: string[] = [];
 
     switch (currentStage) {
         case 'INITIAL_DISCLOSURE': {
@@ -71,30 +99,18 @@ export async function verifyStageChecklist(
             break;
         }
         case 'RESEARCH': {
-            // Three recorded products and one selected product complete this stage.
-            // Adviser notes stay on the case and do not block the move to Application.
-            const caseRecord = await prisma.case.findFirst({
-                where: { id: caseId, orgId },
-                include: {
-                    productsConsidered: true
-                }
-            });
+            // Single source of truth: at least 1 selected product is mandatory;
+            // fewer than 3 products requires a comparisonNote justification + advisory nudge.
+            const caseRecord = await deps.findResearchCase(caseId, orgId);
 
             if (!caseRecord) {
                 missingItems.push('Case not found.');
                 break;
             }
 
-            if (caseRecord.productsConsidered.length < 3) {
-                missingItems.push('At least 3 products must be considered and recorded.');
-            }
-
-            const hasSelectedProduct = caseRecord.productsConsidered.some(p => p.isSelected) || 
-                (caseRecord.selectedProduct && caseRecord.selectedLender);
-
-            if (!hasSelectedProduct) {
-                missingItems.push('A selected product must be confirmed.');
-            }
+            const research = evaluateResearch(caseRecord);
+            missingItems.push(...research.blocking);
+            advisoryItems.push(...research.advisory);
             break;
         }
         case 'ESIS': {
@@ -131,7 +147,8 @@ export async function verifyStageChecklist(
 
     return {
         isComplete: missingItems.length === 0,
-        missingItems
+        missingItems,
+        advisoryItems,
     };
 }
 

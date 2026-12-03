@@ -1,15 +1,16 @@
 /**
- * Pre-finalisation compliance checks — PRD-09
+ * Pre-finalisation compliance checks — PRD-09 & PRD-20 Phase 1
  *
  * Deterministic string scan (no AI call) that validates:
  * - All required sections for the template type are present and non-empty
  * - Consumer Duty phrases present in each section
- * - Minimum 3 ProductConsidered records
+ * - Advisory warning when fewer than 3 ProductConsidered records
  * - No placeholder text ([INSERT, TBC, N/A, [ADD)
  * - Vulnerable overlay section present if client.isVulnerable
  */
 
 import type { ReportTemplate } from '@ko/types';
+import { evaluateComparisonAdvisory } from '@/lib/cases/research-rules';
 
 export interface ReportSection {
   id: string;
@@ -22,6 +23,7 @@ export interface ReportSection {
 export interface ComplianceCheckResult {
   passed: boolean;
   issues: string[];
+  warnings: string[];
 }
 
 export const REQUIRED_SECTIONS: Record<ReportTemplate, string[]> = {
@@ -108,9 +110,11 @@ export function runComplianceCheck(
   isVulnerable: boolean,
 ): ComplianceCheckResult {
   const issues: string[] = [];
+  const warnings: string[] = [];
 
-  if (productsCount < 3) {
-    issues.push(`At least 3 products must be considered and recorded. Found: ${productsCount}.`);
+  const comparisonWarning = evaluateComparisonAdvisory(productsCount);
+  if (comparisonWarning) {
+    warnings.push(comparisonWarning);
   }
 
   const requiredTitles = REQUIRED_SECTIONS[templateType];
@@ -162,5 +166,6 @@ export function runComplianceCheck(
   return {
     passed: issues.length === 0,
     issues,
+    warnings,
   };
 }

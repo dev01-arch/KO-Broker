@@ -116,6 +116,8 @@ export function serializeCaseDetail(caseRecord: {
   selectedRate?: number | null;
   selectedFee?: number | null;
   adviserNotes?: string | null;
+  comparisonNote?: string | null;
+  existingProduct?: unknown;
   assignedAdviserId?: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -234,6 +236,8 @@ export function serializeCaseDetail(caseRecord: {
     selectedRate: caseRecord.selectedRate ?? undefined,
     selectedFee: caseRecord.selectedFee ?? undefined,
     adviserNotes: caseRecord.adviserNotes ?? undefined,
+    comparisonNote: caseRecord.comparisonNote ?? undefined,
+    existingProduct: caseRecord.existingProduct ?? undefined,
     assignedAdviserId: caseRecord.assignedAdviserId ?? undefined,
     createdAt: caseRecord.createdAt.toISOString(),
     propertyId: caseRecord.propertyId ?? undefined,

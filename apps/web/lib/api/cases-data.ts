@@ -273,6 +273,7 @@ export interface UpdateCaseSnapshot {
   loanAmount: number | null;
   termYears: number | null;
   propertyId: string | null;
+  comparisonNote?: string | null;
   aipAt: Date | null;
   submittedAt: Date | null;
   offerIssuedAt: Date | null;
@@ -386,6 +387,8 @@ export async function updateCaseForOrg(
       ...(input.selectedFee !== undefined ? { selectedFee: input.selectedFee } : {}),
       ...(input.adviserNotes !== undefined ? { adviserNotes: input.adviserNotes } : {}),
       ...(input.assignedAdviserId !== undefined ? { assignedAdviserId: input.assignedAdviserId } : {}),
+      ...(input.comparisonNote !== undefined ? { comparisonNote: input.comparisonNote } : {}),
+      ...(input.existingProduct !== undefined ? { existingProduct: input.existingProduct } : {}),
       ...(ltv !== undefined ? { ltv } : {}),
       ...(input.propertyId !== undefined ? { propertyId: input.propertyId } : {}),
       ...(input.lenderId !== undefined ? { lenderId: input.lenderId } : {}),

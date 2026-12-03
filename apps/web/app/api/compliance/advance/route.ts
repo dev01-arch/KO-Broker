@@ -97,6 +97,7 @@ export const POST = createHandler({
                         code: 'BUSINESS_RULE_VIOLATION',
                         message: 'Compliance checklist verification failed for current stage.',
                         details: checklist.missingItems,
+                        advisoryItems: checklist.advisoryItems,
                     },
                 },
                 { status: 422 }
@@ -198,6 +199,7 @@ export const POST = createHandler({
         return NextResponse.json({
             success: true,
             data: updatedCase,
+            advisoryItems: checklist.advisoryItems,
         }, { status: 200 });
     },
 });
