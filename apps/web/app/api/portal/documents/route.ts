@@ -1,28 +1,25 @@
+/**
+ * POST /api/portal/documents — PRD-19 BR-1..BR-5
+ *
+ * Supports JSON confirmation of presigned direct-to-R2 uploads (up to 25 MB)
+ * and legacy small-file multipart/form-data uploads.
+ */
 import { NextRequest, NextResponse } from 'next/server';
 import { createHandler } from '@/lib/api/handler';
-import { prisma } from '@/lib/db';
 import { requirePortalAuth } from '@/lib/auth/portalAuth';
-import { uploadToR2 } from '@/lib/storage/r2';
-import { DocumentTypeSchema } from '@ko/types';
-import { logAuditEvent } from '@/lib/compliance/audit';
+import { ConfirmDocumentUploadSchema, DocumentTypeSchema } from '@ko/types';
+import {
+  confirmPresignedDocumentUpload,
+  uploadErrorResponse,
+  uploadMultipartDocument,
+} from '@/lib/api/documents-upload';
 
-const ALLOWED_MIME_TYPES = [
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'application/msword',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/vnd.ms-excel',
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  'text/plain',
-];
-
-const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024; // 50 MB
+export const maxDuration = 60;
 
 export const POST = createHandler({
   method: 'POST',
   requireAuth: false,
+  authErrorCode: 'UNAUTHENTICATED',
   handler: async (req: NextRequest) => {
     const client = await requirePortalAuth();
     const activeCase = client.cases[0];
@@ -30,7 +27,68 @@ export const POST = createHandler({
     if (!activeCase) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'No active case found' } },
-        { status: 404 }
+        { status: 404 },
+      );
+    }
+
+    const contentType = (req.headers.get('content-type') ?? '').toLowerCase();
+
+    if (contentType.includes('application/json')) {
+      let raw: unknown;
+      try {
+        raw = await req.json();
+      } catch {
+        return NextResponse.json(
+          { success: false, error: { code: 'VALIDATION_ERROR', message: 'Request body must be valid JSON' } },
+          { status: 422 },
+        );
+      }
+
+      const parsed = ConfirmDocumentUploadSchema.safeParse(raw);
+      if (!parsed.success) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: {
+              code: 'VALIDATION_ERROR',
+              message: 'Request validation failed',
+              fields: parsed.error.flatten().fieldErrors,
+            },
+          },
+          { status: 422 },
+        );
+      }
+
+      const result = await confirmPresignedDocumentUpload({
+        orgId: client.orgId,
+        userId: null,
+        channel: 'portal',
+        storageKey: parsed.data.storageKey,
+        name: parsed.data.name,
+        documentType: parsed.data.documentType,
+        mimeType: parsed.data.mimeType,
+        sizeBytes: parsed.data.sizeBytes,
+        caseId: activeCase.id,
+        clientId: client.id,
+      });
+
+      if (!result.ok) {
+        return uploadErrorResponse(result);
+      }
+
+      return NextResponse.json({ success: true, data: result.document }, { status: 201 });
+    }
+
+    if (!contentType.includes('multipart/form-data')) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Request must be application/json or multipart/form-data',
+          },
+        },
+        { status: 422 },
       );
     }
 
@@ -40,7 +98,7 @@ export const POST = createHandler({
     } catch {
       return NextResponse.json(
         { success: false, error: { code: 'VALIDATION_ERROR', message: 'Request must be multipart/form-data' } },
-        { status: 422 }
+        { status: 422 },
       );
     }
 
@@ -51,7 +109,7 @@ export const POST = createHandler({
     if (!name) {
       return NextResponse.json(
         { success: false, error: { code: 'VALIDATION_ERROR', message: 'Document name is required' } },
-        { status: 422 }
+        { status: 422 },
       );
     }
 
@@ -59,72 +117,32 @@ export const POST = createHandler({
     if (!parsedType.success) {
       return NextResponse.json(
         { success: false, error: { code: 'VALIDATION_ERROR', message: 'Invalid documentType' } },
-        { status: 422 }
+        { status: 422 },
       );
     }
 
     if (!file || typeof file.arrayBuffer !== 'function') {
       return NextResponse.json(
         { success: false, error: { code: 'VALIDATION_ERROR', message: 'A file must be attached to the upload' } },
-        { status: 422 }
+        { status: 422 },
       );
     }
 
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      return NextResponse.json(
-        { success: false, error: { code: 'VALIDATION_ERROR', message: `File type '${file.type}' is not allowed.` } },
-        { status: 422 }
-      );
-    }
-
-    if (file.size > MAX_FILE_SIZE_BYTES) {
-      return NextResponse.json(
-        { success: false, error: { code: 'VALIDATION_ERROR', message: 'File exceeds the maximum allowed size of 50 MB.' } },
-        { status: 422 }
-      );
-    }
-
-    // Upload to R2
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    // Build namespaced key: documents/{orgId}/portal-upload/{timestamp}_{sanitisedName}
-    const safeName = name.replace(/[^a-zA-Z0-9._-]/g, '_');
-    const r2Key = `documents/${client.orgId}/portal-cases/${activeCase.id}/${Date.now()}_${safeName}`;
-    const storageUrl = await uploadToR2(buffer, r2Key, file.type);
-
-    // Create Document database record
-    const document = await prisma.document.create({
-      data: {
-        orgId: client.orgId,
-        caseId: activeCase.id,
-        clientId: client.id,
-        name,
-        documentType: parsedType.data,
-        storageUrl,
-        mimeType: file.type || null,
-        sizeBytes: file.size || null,
-        uploadedBy: null, // Uploaded by Client
-      },
-    });
-
-    // Log audit event for compliance
-    await logAuditEvent({
+    const result = await uploadMultipartDocument({
       orgId: client.orgId,
-      entityType: 'Document',
-      entityId: activeCase.id,
-      action: 'DOCUMENT_UPLOADED',
-      diff: {
-        after: {
-          documentId: document.id,
-          name,
-          documentType: parsedType.data,
-          mimeType: file.type,
-          sizeBytes: file.size,
-        },
-      },
+      userId: null,
+      channel: 'portal',
+      file,
+      name,
+      documentType: parsedType.data,
+      caseId: activeCase.id,
+      clientId: client.id,
     });
 
-    return NextResponse.json({ success: true, data: document }, { status: 201 });
+    if (!result.ok) {
+      return uploadErrorResponse(result);
+    }
+
+    return NextResponse.json({ success: true, data: result.document }, { status: 201 });
   },
 });

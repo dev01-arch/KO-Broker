@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { processDueMessageEmailDigests } from '@/lib/notifications/message-email-digest';
+import { cleanupOrphanedR2Uploads } from '@/lib/storage/r2';
 
 /**
  * POST /api/cron/message-email-digests
@@ -31,7 +32,18 @@ async function runCron(req: NextRequest) {
 
   try {
     const result = await processDueMessageEmailDigests(50);
-    return NextResponse.json({ ok: true, ...result });
+
+    let r2OrphanCleanup: { skipped?: boolean; scanned: number; deleted: number } | { error: string };
+    try {
+      r2OrphanCleanup = await cleanupOrphanedR2Uploads();
+    } catch (cleanupError) {
+      console.error('[cron/message-email-digests][r2-orphan-cleanup]', cleanupError);
+      r2OrphanCleanup = {
+        error: cleanupError instanceof Error ? cleanupError.message : 'Cleanup failed',
+      };
+    }
+
+    return NextResponse.json({ ok: true, ...result, r2OrphanCleanup });
   } catch (error) {
     console.error('[cron/message-email-digests]', error);
     return NextResponse.json(
