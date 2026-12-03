@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createParamHandler } from '@/lib/api/handler';
 import { prisma } from '@/lib/db';
-import { logAuditEvent, computeDiff } from '@/lib/compliance/audit';
 import { requireVisibility, getCurrentUser, maskClientFinancials, maskCaseFinancials } from '@/lib/auth';
 import { clientAssignedToAdviserWhere, isRestrictedAdviser } from '@/lib/auth/adviser-scope';
 import { UpdateClientSchema } from '@ko/types';
-import { deleteClientForOrg } from '@/lib/api/clients-data';
+import { deleteClientForOrg, patchClientForOrg } from '@/lib/api/clients-data';
 
 // ── GET /api/clients/[id] ─────────────────────────────────────────────────────
 
@@ -93,58 +92,28 @@ export const PATCH = createParamHandler<z.infer<typeof UpdateClientSchema>, { id
         }
         // === END FRONTEND ADDITION ===
 
-        const existing = await prisma.client.findFirst({ where: { id, orgId } });
-        if (!existing) {
-            return NextResponse.json(
-                { success: false, error: { code: 'NOT_FOUND', message: 'Client not found' } },
-                { status: 404 }
-            );
-        }
-
-        if (body.assignedMemberId) {
-            const member = await prisma.organisationMember.findFirst({
-                where: { id: body.assignedMemberId, orgId, isActive: true },
-                select: { id: true },
-            });
-            if (!member) {
+        const result = await patchClientForOrg(orgId!, id, body, { userId: user?.id });
+        if ('error' in result) {
+            if (result.error === 'VALIDATION') {
                 return NextResponse.json(
                     {
                         success: false,
                         error: {
                             code: 'VALIDATION',
-                            message: 'Selected adviser not found',
-                            fields: { assignedMemberId: ['Selected adviser not found'] },
+                            message: result.message,
+                            fields: result.fields,
                         },
                     },
                     { status: 400 },
                 );
             }
+            return NextResponse.json(
+                { success: false, error: { code: 'NOT_FOUND', message: result.message } },
+                { status: 404 },
+            );
         }
 
-        const updated = await prisma.client.update({
-            where: { id },
-            data: {
-                ...body,
-                dateOfBirth: body.dateOfBirth ? new Date(body.dateOfBirth) : undefined,
-                updatedAt: new Date(),
-            },
-        });
-
-        const diff = computeDiff(
-            existing as unknown as Record<string, unknown>,
-            updated as unknown as Record<string, unknown>
-        );
-
-        await logAuditEvent({
-            orgId: orgId!,
-            userId: user?.id,
-            entityType: 'Client',
-            entityId: id,
-            action: 'CLIENT_UPDATED',
-            diff,
-        });
-
-        return NextResponse.json({ success: true, data: updated }, { status: 200 });
+        return NextResponse.json({ success: true, data: result.client }, { status: 200 });
     },
 });
 

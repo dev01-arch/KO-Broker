@@ -304,6 +304,18 @@ export type OrgMessagingSettings = z.infer<typeof OrgMessagingSettingsSchema>;
 export const UpdateMessagingSettingsSchema = OrgMessagingSettingsSchema;
 export type UpdateMessagingSettingsInput = z.infer<typeof UpdateMessagingSettingsSchema>;
 
+/**
+ * Single source of truth for optional client email (PRD-17).
+ * Trims whitespace, accepts '' or a valid email, and rejects malformed non-empty values.
+ */
+export const clientEmailRule = z
+  .string()
+  .trim()
+  .max(320)
+  .refine((value) => value === '' || z.string().email().safeParse(value).success, {
+    message: 'Enter a valid email, or leave it blank',
+  });
+
 export const CreateClientSchema = z
   .object({
     clientType: ClientTypeSchema.default('INDIVIDUAL'),
@@ -312,15 +324,7 @@ export const CreateClientSchema = z
     lastName: z.string().optional(),
     companyName: z.string().optional(),
     companyNumber: z.string().optional(),
-    email: z
-      .string()
-      .trim()
-      .max(320)
-      .optional()
-      .transform((value) => value ?? '')
-      .refine((value) => value === '' || z.string().email().safeParse(value).success, {
-        message: 'Enter a valid email, or leave it blank',
-      }),
+    email: clientEmailRule.optional().transform((value) => value ?? ''),
     phone: z.string().optional(),
     dateOfBirth: z.string().optional(),
     employmentStatus: EmploymentStatusSchema.optional(),
@@ -500,7 +504,7 @@ export const UpdateClientSchema = z.object({
   lastName: z.string().min(1).optional(),
   companyName: z.string().optional(),
   companyNumber: z.string().optional(),
-  email: z.string().email().optional(),
+  email: clientEmailRule.optional(),
   phone: z.string().optional(),
   dateOfBirth: z.string().optional(),
   employmentStatus: EmploymentStatusSchema.optional(),

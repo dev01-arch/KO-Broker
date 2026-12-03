@@ -4,9 +4,10 @@ import { devStore } from '@/lib/api/dev-store';
 import { isPrismaConnectionError, isPrismaUniqueConflict } from '@/lib/api/prisma-errors';
 import { sendAdviserClientAssignedEmail, sendClientWelcomeEmail, type EmailDeliveryStatus } from '@/lib/notifications/client-emails';
 import { generateReference } from '@ko/utils';
-import type { ClientType, ClientStatus, ClientCategoryFilter, EmploymentStatus } from '@ko/types';
+import type { ClientType, ClientStatus, ClientCategoryFilter, EmploymentStatus, UpdateClientInput } from '@ko/types';
 import { clientAssignedToAdviserWhere } from '@/lib/auth/adviser-scope';
 import { invalidateCachedAuthUser } from '@/lib/auth/user-cache';
+import { computeDiff, logAuditEvent } from '@/lib/compliance/audit';
 
 function shouldUseDevStore(error: unknown) {
   return process.env.NODE_ENV === 'development' && isPrismaConnectionError(error);
@@ -564,4 +565,78 @@ export async function deleteClientForOrg(orgId: string, id: string) {
     if (!shouldUseDevStore(error)) throw error;
     return devStore.deleteClient(orgId, id);
   }
+}
+
+export interface UpdateClientDeps {
+  findClient: (orgId: string, id: string) => Promise<Record<string, unknown> | null>;
+  findActiveMember: (orgId: string, memberId: string) => Promise<{ id: string } | null>;
+  updateClient: (
+    id: string,
+    data: Record<string, unknown>,
+  ) => Promise<Record<string, unknown>>;
+  writeAuditLog: typeof logAuditEvent;
+}
+
+const defaultUpdateClientDeps: UpdateClientDeps = {
+  findClient: (orgId, id) =>
+    prisma.client.findFirst({ where: { id, orgId } }) as Promise<Record<string, unknown> | null>,
+  findActiveMember: (orgId, memberId) =>
+    prisma.organisationMember.findFirst({
+      where: { id: memberId, orgId, isActive: true },
+      select: { id: true },
+    }),
+  updateClient: (id, data) =>
+    prisma.client.update({ where: { id }, data: data as Prisma.ClientUpdateInput }) as Promise<
+      Record<string, unknown>
+    >,
+  writeAuditLog: logAuditEvent,
+};
+
+/**
+ * Update a client record within an org (PRD-17 BR-2, BR-4).
+ * Persists '' when email is cleared, preserves existing email when omitted,
+ * never sends a welcome email, and records an immutable CLIENT_UPDATED audit row.
+ */
+export async function patchClientForOrg(
+  orgId: string,
+  id: string,
+  input: UpdateClientInput,
+  options?: { userId?: string },
+  deps: UpdateClientDeps = defaultUpdateClientDeps,
+) {
+  const existing = await deps.findClient(orgId, id);
+  if (!existing) {
+    return { error: 'NOT_FOUND' as const, message: 'Client not found' };
+  }
+
+  if (input.assignedMemberId) {
+    const member = await deps.findActiveMember(orgId, input.assignedMemberId);
+    if (!member) {
+      return {
+        error: 'VALIDATION' as const,
+        message: 'Selected adviser not found',
+        fields: { assignedMemberId: ['Selected adviser not found'] },
+      };
+    }
+  }
+
+  const updated = await deps.updateClient(id, {
+    ...input,
+    email: input.email !== undefined ? input.email.trim().toLowerCase() : undefined,
+    dateOfBirth: input.dateOfBirth ? new Date(input.dateOfBirth) : undefined,
+    updatedAt: new Date(),
+  });
+
+  const diff = computeDiff(existing, updated);
+
+  await deps.writeAuditLog({
+    orgId,
+    userId: options?.userId,
+    entityType: 'Client',
+    entityId: id,
+    action: 'CLIENT_UPDATED',
+    diff,
+  });
+
+  return { client: updated };
 }
