@@ -35,6 +35,7 @@ export interface ParamHandlerContext<TBody, TParams extends Record<string, strin
 interface BaseConfig<TBody> {
   method: 'GET' | 'POST' | 'PATCH' | 'DELETE' | 'PUT';
   requireAuth?: boolean;
+  authErrorCode?: 'UNAUTHORIZED' | 'UNAUTHENTICATED';
   requiredRole?: Role;
   requiredFeature?: string;
   /** Skip the paywall (billing routes an unpaid org must still reach). */
@@ -91,16 +92,32 @@ async function resolveAuth(config: BaseConfig<unknown>): Promise<{ user?: User; 
 
 async function parseBody<TBody>(config: BaseConfig<TBody>, req: NextRequest): Promise<TBody> {
   if (config.schema && ['POST', 'PATCH', 'PUT'].includes(config.method)) {
-    const raw = await req.json();
+    let raw: unknown;
+    try {
+      raw = await req.json();
+    } catch {
+      throw new ZodError([
+        {
+          code: 'custom',
+          message: 'Request body must be valid JSON',
+          path: [],
+        },
+      ]);
+    }
     return config.schema.parse(raw);
   }
   return {} as TBody;
 }
 
-function handleError(error: unknown): NextResponse {
+function handleError(
+  error: unknown,
+  authErrorCode?: 'UNAUTHORIZED' | 'UNAUTHENTICATED',
+): NextResponse {
   if (error instanceof AuthError) {
+    const code =
+      error.code === 'UNAUTHORIZED' && authErrorCode ? authErrorCode : error.code;
     return NextResponse.json(
-      { success: false, error: { code: error.code, message: error.message } },
+      { success: false, error: { code, message: error.message } },
       { status: error.statusCode }
     );
   }
@@ -160,7 +177,7 @@ export function createHandler<TBody = unknown>(config: HandlerConfig<TBody>) {
       const body = await parseBody(config, req);
       return await config.handler(req, { body, user, orgId });
     } catch (error) {
-      return handleError(error);
+      return handleError(error, config.authErrorCode);
     }
   };
 }
@@ -181,7 +198,7 @@ export function createParamHandler<
       const resolvedParams = await params;
       return await config.handler(req, { body, user, orgId, params: resolvedParams });
     } catch (error) {
-      return handleError(error);
+      return handleError(error, config.authErrorCode);
     }
   };
 }

@@ -93,6 +93,46 @@ export const DocumentTypeSchema = z.enum([
 ]);
 export type DocumentType = z.infer<typeof DocumentTypeSchema>;
 
+/**
+ * Shared document upload limits & MIME allow-list (PRD-19 B19-2, HoE D3).
+ * Used by both broker and portal upload routes as well as client-side preflight checks.
+ */
+export const MAX_DOCUMENT_FILE_SIZE_MB = 25;
+export const MAX_FILE_SIZE_BYTES = MAX_DOCUMENT_FILE_SIZE_MB * 1024 * 1024;
+export const MAX_DOCUMENT_FILE_SIZE_BYTES = MAX_FILE_SIZE_BYTES;
+
+export const ALLOWED_DOCUMENT_MIME_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/plain',
+] as const;
+
+export const RequestDocumentUploadUrlSchema = z.object({
+  filename: z.string().trim().min(1, 'Filename is required').max(255),
+  mimeType: z.string().trim().min(1, 'MIME type is required'),
+  sizeBytes: z.number().int().positive('File size must be positive'),
+  caseId: z.string().optional(),
+  clientId: z.string().optional(),
+});
+export type RequestDocumentUploadUrlInput = z.infer<typeof RequestDocumentUploadUrlSchema>;
+
+export const ConfirmDocumentUploadSchema = z.object({
+  storageKey: z.string().trim().min(1, 'storageKey is required'),
+  name: z.string().trim().min(1, 'Document name is required').max(255),
+  documentType: DocumentTypeSchema.default('OTHER'),
+  mimeType: z.string().trim().optional(),
+  sizeBytes: z.number().int().positive().optional(),
+  caseId: z.string().optional(),
+  clientId: z.string().optional(),
+});
+export type ConfirmDocumentUploadInput = z.infer<typeof ConfirmDocumentUploadSchema>;
+
 // ── Request body schemas ──
 
 export const UploadDocumentSchema = z.object({
