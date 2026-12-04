@@ -14,6 +14,7 @@ import type {
 import type {
   CasePreviewResponse,
   CurrentRatesResponse,
+  ExtractApplicantTarget,
   ImportClientsInput,
   ImportClientsResult,
   OverviewResponse,
@@ -1054,12 +1055,20 @@ export interface ExtractFactFindInput {
   file: File;
   caseId?: string;
   documentCategory?: string;
+  applicant?: ExtractApplicantTarget;
+}
+
+export interface ExtractFactFindNameMatch {
+  applicant: 'CLIENT1' | 'CLIENT2';
+  confidence: 'high' | 'medium';
 }
 
 export interface ExtractFactFindResult {
   extracted: Record<string, unknown>;
   fieldsFound: number;
   documentCategory?: string;
+  applicant: ExtractApplicantTarget;
+  nameMatch?: ExtractFactFindNameMatch | null;
 }
 
 export interface AdvanceStageInput {
@@ -1375,6 +1384,7 @@ export const aiApi = {
     fd.append('file', input.file);
     if (input.caseId) fd.append('caseId', input.caseId);
     if (input.documentCategory) fd.append('documentCategory', input.documentCategory);
+    if (input.applicant) fd.append('applicant', input.applicant);
     return apiFetch<ExtractFactFindResult>('/api/ai/extract-fact-find', token, {
       method: 'POST',
       body: fd,

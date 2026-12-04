@@ -133,6 +133,17 @@ export const ConfirmDocumentUploadSchema = z.object({
 });
 export type ConfirmDocumentUploadInput = z.infer<typeof ConfirmDocumentUploadSchema>;
 
+export const ExtractApplicantTargetSchema = z.enum(['CLIENT1', 'CLIENT2', 'JOINT']);
+export type ExtractApplicantTarget = z.infer<typeof ExtractApplicantTargetSchema>;
+
+export const ExtractFactFindJsonSchema = z.object({
+  storageKey: z.string().min(1, 'storageKey is required'),
+  caseId: z.string().min(1).optional(),
+  documentCategory: z.string().trim().max(100).optional(),
+  applicant: ExtractApplicantTargetSchema.default('CLIENT1'),
+});
+export type ExtractFactFindJsonInput = z.infer<typeof ExtractFactFindJsonSchema>;
+
 // ── Request body schemas ──
 
 export const UploadDocumentSchema = z.object({

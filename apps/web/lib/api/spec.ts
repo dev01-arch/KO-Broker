@@ -930,6 +930,74 @@ export const ENDPOINTS: EndpointDef[] = [
             { status: 422, description: 'Compliance check failed', example: { success: false, error: { code: 'BUSINESS_RULE_VIOLATION', message: 'Pre-finalisation compliance checks failed.', details: ['Required section [Mortgage Details] is missing.'] } } },
         ],
     },
+    {
+        method: 'POST',
+        path: '/api/ai/extract-fact-find',
+        summary: 'Extract structured fact-find fields from a document (broker)',
+        description: 'Extracts structured fact-find fields from a PDF, PNG, or JPEG document (via multipart/form-data or presigned R2 storageKey JSON body) scoped to CLIENT1, CLIENT2, or JOINT. Read-only against case applicant names; performs no database writes.',
+        auth: true,
+        tags: ['AI'],
+        params: [
+            { name: 'file', in: 'body', required: false, type: 'File', description: 'Multipart PDF/PNG/JPEG upload (max 25 MB). Required unless storageKey is provided.' },
+            { name: 'storageKey', in: 'body', required: false, type: 'string', description: 'Org/case-scoped R2 object key (`documents/{orgId}/cases/{caseId}/...`). Alternative to multipart file.', example: 'documents/org_123/cases/clf2xyz/partner-payslip.pdf' },
+            { name: 'caseId', in: 'body', required: false, type: 'string', description: 'Case CUID used for read-only applicant name mismatch detection (`nameMatch`).', example: 'clf2xyz' },
+            { name: 'documentCategory', in: 'body', required: false, type: 'string', description: 'Document category hint (Personal details, Employment, Income, Financial commitments, Credit report, Property details, Adverse credit, Goals & preferences, Vulnerability assessment, Other).', example: 'Employment' },
+            { name: 'applicant', in: 'body', required: false, type: 'string', enum: ['CLIENT1', 'CLIENT2', 'JOINT'], description: 'Target applicant scope for extracted fields (defaults to CLIENT1).', example: 'CLIENT2' },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Extracted fields scoped to target applicant',
+                example: {
+                    success: true,
+                    data: {
+                        extracted: { client2Employment: { employerName: 'NHS Trust', jobTitle: 'Nurse' } },
+                        fieldsFound: 2,
+                        documentCategory: 'Employment',
+                        applicant: 'CLIENT2',
+                        nameMatch: null,
+                    },
+                },
+            },
+            { status: 413, description: 'File exceeds 25 MB limit', example: { success: false, error: { code: 'FILE_TOO_LARGE', message: 'File exceeds the maximum allowed size of 25 MB.' } } },
+            { status: 422, description: 'Validation error or unsupported file/applicant target', example: { success: false, error: { code: 'VALIDATION_ERROR', message: 'applicant must be one of CLIENT1, CLIENT2, or JOINT' } } },
+            { status: 503, description: 'AI provider or storage unavailable', example: { success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'AI document extraction is not configured. Set OPENROUTER_API_KEY in your environment.' } } },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/portal/fact-find/extract',
+        summary: 'Extract structured fact-find fields from a document (client portal)',
+        description: 'Client-portal counterpart to /api/ai/extract-fact-find authenticated via portal session cookie/token. Uses the authenticated portal client\'s active case (`documents/{orgId}/portal-cases/{caseId}/...`) and defaults `applicant` to CLIENT1. Read-only; performs no database writes.',
+        auth: false,
+        tags: ['AI', 'Portal'],
+        params: [
+            { name: 'file', in: 'body', required: false, type: 'File', description: 'Multipart PDF/PNG/JPEG upload (max 25 MB). Required unless storageKey is provided.' },
+            { name: 'storageKey', in: 'body', required: false, type: 'string', description: 'Portal-case-scoped R2 object key (`documents/{orgId}/portal-cases/{caseId}/...`).', example: 'documents/org_123/portal-cases/clf2xyz/passport.jpg' },
+            { name: 'documentCategory', in: 'body', required: false, type: 'string', description: 'Document category hint.', example: 'Personal details' },
+            { name: 'applicant', in: 'body', required: false, type: 'string', enum: ['CLIENT1', 'CLIENT2', 'JOINT'], description: 'Target applicant scope for extracted fields (defaults to CLIENT1).', example: 'CLIENT1' },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Extracted fields scoped to target applicant',
+                example: {
+                    success: true,
+                    data: {
+                        extracted: { client1Personal: { firstName: 'Alice', lastName: 'Smith' } },
+                        fieldsFound: 2,
+                        documentCategory: 'Personal details',
+                        applicant: 'CLIENT1',
+                        nameMatch: null,
+                    },
+                },
+            },
+            { status: 401, description: 'Unauthenticated portal session', example: { success: false, error: { code: 'UNAUTHENTICATED', message: 'Portal authentication required' } } },
+            { status: 413, description: 'File exceeds 25 MB limit', example: { success: false, error: { code: 'FILE_TOO_LARGE', message: 'File exceeds the maximum allowed size of 25 MB.' } } },
+            { status: 422, description: 'Validation error or unsupported file/applicant target', example: { success: false, error: { code: 'VALIDATION_ERROR', message: 'applicant must be one of CLIENT1, CLIENT2, or JOINT' } } },
+            { status: 503, description: 'AI provider or storage unavailable', example: { success: false, error: { code: 'SERVICE_UNAVAILABLE', message: 'AI document extraction is not configured. Set OPENROUTER_API_KEY in your environment.' } } },
+        ],
+    },
 
     // ── Billing & Subscriptions ─────────────────────────────────────────────────
     {

@@ -172,6 +172,35 @@ export async function headR2Object(
   }
 }
 
+export async function getR2ObjectBuffer(
+  key: string,
+): Promise<{ buffer: Buffer; contentType?: string; contentLength?: number } | null> {
+  try {
+    const { client, bucketName } = getClientForCurrentEnv();
+    const res = await withR2Retry(() =>
+      client.send(new GetObjectCommand({ Bucket: bucketName, Key: key })),
+    );
+    if (!res.Body) {
+      return null;
+    }
+    const bytes = await res.Body.transformToByteArray();
+    return {
+      buffer: Buffer.from(bytes),
+      contentType: res.ContentType,
+      contentLength: res.ContentLength ?? bytes.byteLength,
+    };
+  } catch (error) {
+    if (error instanceof R2StorageError) throw error;
+    const status = (error as { $metadata?: { httpStatusCode?: number }; name?: string })?.$metadata
+      ?.httpStatusCode;
+    const name = (error as { name?: string })?.name;
+    if (status === 404 || name === 'NotFound' || name === 'NoSuchKey') {
+      return null;
+    }
+    throw new R2StorageError('Failed to read uploaded object from R2.');
+  }
+}
+
 export function extractR2Key(url: string): string | null {
   try {
     const parsed = new URL(url);

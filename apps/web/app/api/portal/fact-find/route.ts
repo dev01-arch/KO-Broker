@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db';
 import { requirePortalAuth } from '@/lib/auth/portalAuth';
 import { FactFindUpdateSchema } from '@ko/types';
 import { logAuditEvent, computeDiff } from '@/lib/compliance/audit';
+import { preserveJsonKeys } from '@/lib/fact-find/preserve-json-keys';
 
 export const GET = createHandler({
   method: 'GET',
@@ -75,18 +76,30 @@ export const PUT = createHandler({
       );
     }
 
+    // Preserve server-owned JSON keys across portal saves (PRD-26 BR-4 / PRD-28 VR-2)
+    const nextPersonalDetails = preserveJsonKeys(
+      factFind.personalDetails,
+      body.personalDetails as Record<string, unknown> | undefined,
+      ['amlEvidence', 'portalFactFindForm'],
+    );
+    const nextClientPreferences = preserveJsonKeys(
+      factFind.clientPreferences,
+      body.clientPreferences as Record<string, unknown> | undefined,
+      ['surveyAccess', 'feedbackSurvey'],
+    );
+
     // Save updates
     const updatedFactFind = await prisma.factFind.update({
       where: { caseId: activeCase.id },
       data: {
         // === FRONTEND ADDITION: cast JSON sections for Prisma InputJsonValue ===
-        personalDetails: (body.personalDetails ?? undefined) as object | undefined,
+        personalDetails: (nextPersonalDetails ?? undefined) as object | undefined,
         employmentDetails: (body.employmentDetails ?? undefined) as object | undefined,
         incomeDetails: (body.incomeDetails ?? undefined) as object | undefined,
         expenditureDetails: (body.expenditureDetails ?? undefined) as object | undefined,
         propertyDetails: (body.propertyDetails ?? undefined) as object | undefined,
         existingMortgages: (body.existingMortgages ?? undefined) as object | undefined,
-        clientPreferences: (body.clientPreferences ?? undefined) as object | undefined,
+        clientPreferences: (nextClientPreferences ?? undefined) as object | undefined,
         // === END FRONTEND ADDITION ===
       },
     });
