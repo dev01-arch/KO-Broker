@@ -176,15 +176,26 @@ export const POST = createHandler({
             resolvedPropertyId = newProperty.id;
         }
 
+        const existingProduct = body.existingProduct;
+        const resolvedLoanAmount = body.loanAmount ?? existingProduct?.outstandingBalance;
         const ltv =
-            body.loanAmount && body.propertyValue
-                ? calculateLTV(body.loanAmount, body.propertyValue)
+            resolvedLoanAmount && body.propertyValue
+                ? calculateLTV(resolvedLoanAmount, body.propertyValue)
                 : null;
+        const resolvedTermYears =
+            body.termYears ??
+            (existingProduct?.remainingTermMonths
+                ? Math.max(1, Math.round(existingProduct.remainingTermMonths / 12))
+                : undefined);
 
         let newCase = null;
         for (let attempt = 0; attempt < 3; attempt++) {
             const referenceNumber = generateReference('KOF', await nextCaseReferenceSequence(orgId!));
             try {
+                // PRD-25 (B25-1): Persist Case.existingProduct snapshot; PRD-24 will migrate this
+                // payload into ExistingMortgage ({ lenderId, lenderName, productName, rateType,
+                // currentRate, rateEndsAt, monthlyPayment, outstandingBalance, remainingTermMonths,
+                // ercAmount, ercPct, ercEndsAt, accountReference }).
                 newCase = await prisma.case.create({
                     data: {
                         orgId: orgId!,
@@ -193,12 +204,23 @@ export const POST = createHandler({
                         type: body.type,
                         stage: 'ENQUIRY',
                         propertyValue: body.propertyValue,
-                        loanAmount: body.loanAmount,
+                        loanAmount: resolvedLoanAmount,
                         ltv,
-                        termYears: body.termYears,
+                        termYears: resolvedTermYears,
                         assignedAdviserId: user?.id,
                         // PRD-16 W3
                         propertyId: resolvedPropertyId,
+                        ...(existingProduct !== undefined
+                            ? {
+                                  existingProduct,
+                                  rateType: existingProduct.rateType ?? undefined,
+                                  monthlyPayment: existingProduct.monthlyPayment ?? undefined,
+                                  initialRateEndsAt: existingProduct.rateEndsAt
+                                      ? new Date(existingProduct.rateEndsAt)
+                                      : undefined,
+                                  lenderId: existingProduct.lenderId ?? undefined,
+                              }
+                            : {}),
                     },
                     include: {
                         client: {
@@ -246,6 +268,7 @@ export const POST = createHandler({
                     stage: newCase.stage,
                     clientId: newCase.clientId,
                     propertyId: resolvedPropertyId,
+                    ...(existingProduct !== undefined ? { existingProduct } : {}),
                 },
             },
         });

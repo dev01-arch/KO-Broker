@@ -3,9 +3,16 @@ import { devStore } from '@/lib/api/dev-store';
 import { isPrismaConnectionError, isPrismaUniqueConflict } from '@/lib/api/prisma-errors';
 import { validateStageTransition } from '@/lib/api/stage-transition';
 import { calculateLTV, generateReference } from '@ko/utils';
-import type { CaseStage, CaseType, UpdateCaseInput, UpsertFactFindInput } from '@ko/types';
+import type {
+  CaseStage,
+  CaseType,
+  ExistingProductInput,
+  UpdateCaseInput,
+  UpsertFactFindInput,
+} from '@ko/types';
 import { caseAssignedToAdviserWhere } from '@/lib/auth/adviser-scope';
 import { checkAndSetRecommendationStale } from '@/lib/compliance/stale';
+import { assertProductTransferLenderMatch } from '@/lib/cases/product-transfer';
 import { logAuditEvent } from '@/lib/compliance/audit';
 import type { serializeCaseSummary } from '@/lib/api/cases';
 
@@ -139,8 +146,16 @@ export async function createCaseForOrg(
     propertyValue?: number;
     loanAmount?: number;
     termYears?: number;
+    existingProduct?: ExistingProductInput;
   },
 ) {
+  if (input.type === 'PRODUCT_TRANSFER' && input.existingProduct && !input.existingProduct.rateEndsAt) {
+    return {
+      error: 'BUSINESS_RULE_VIOLATION' as const,
+      message: 'Rate end date (rateEndsAt) is required for a product transfer.',
+    };
+  }
+
   const client = await (async () => {
     try {
       return await prisma.client.findFirst({
@@ -157,21 +172,40 @@ export async function createCaseForOrg(
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const referenceNumber = generateReference('KOF', await nextCaseReferenceSequence(orgId));
+      const resolvedLoanAmount = input.loanAmount ?? input.existingProduct?.outstandingBalance;
       const ltv =
-        input.propertyValue && input.loanAmount
-          ? calculateLTV(input.loanAmount, input.propertyValue)
+        input.propertyValue && resolvedLoanAmount
+          ? calculateLTV(resolvedLoanAmount, input.propertyValue)
           : undefined;
+      const resolvedTermYears =
+        input.termYears ??
+        (input.existingProduct?.remainingTermMonths
+          ? Math.max(1, Math.round(input.existingProduct.remainingTermMonths / 12))
+          : undefined);
 
+      // PRD-25 (B25-1): Persist Case.existingProduct JSON snapshot; PRD-24 migrates to ExistingMortgage.
       const created = await prisma.case.create({
         data: {
           orgId,
           clientId: input.clientId,
           referenceNumber,
           type: input.type,
+          stage: 'ENQUIRY',
           propertyValue: input.propertyValue,
-          loanAmount: input.loanAmount,
+          loanAmount: resolvedLoanAmount,
           ltv,
-          termYears: input.termYears,
+          termYears: resolvedTermYears,
+          ...(input.existingProduct !== undefined
+            ? {
+                existingProduct: input.existingProduct as never,
+                rateType: input.existingProduct.rateType ?? undefined,
+                monthlyPayment: input.existingProduct.monthlyPayment ?? undefined,
+                initialRateEndsAt: input.existingProduct.rateEndsAt
+                  ? new Date(input.existingProduct.rateEndsAt)
+                  : undefined,
+                lenderId: input.existingProduct.lenderId ?? undefined,
+              }
+            : {}),
         },
         select: caseListSelect,
       });
@@ -268,12 +302,14 @@ export async function getCaseForOrg(orgId: string, id: string) {
 
 export interface UpdateCaseSnapshot {
   id: string;
+  type?: CaseType;
   stage: CaseStage;
   propertyValue: number | null;
   loanAmount: number | null;
   termYears: number | null;
   propertyId: string | null;
   comparisonNote?: string | null;
+  existingProduct?: unknown;
   aipAt: Date | null;
   submittedAt: Date | null;
   offerIssuedAt: Date | null;
@@ -310,11 +346,13 @@ const defaultUpdateCaseDeps: UpdateCaseDeps = {
       where: { id, orgId },
       select: {
         id: true,
+        type: true,
         stage: true,
         propertyValue: true,
         loanAmount: true,
         termYears: true,
         propertyId: true,
+        existingProduct: true,
         aipAt: true,
         submittedAt: true,
         offerIssuedAt: true,
@@ -365,6 +403,38 @@ export async function updateCaseForOrg(
       if (!adviser) return { error: 'NOT_FOUND' as const, message: 'Adviser not found' };
     }
 
+    const effectiveExistingProduct =
+      input.existingProduct !== undefined ? input.existingProduct : existing.existingProduct;
+
+    if (existing.type === 'PRODUCT_TRANSFER') {
+      if (input.existingProduct === null || (input.existingProduct && !input.existingProduct.rateEndsAt)) {
+        return {
+          error: 'BUSINESS_RULE_VIOLATION' as const,
+          message: 'Rate end date (rateEndsAt) is required for a product transfer.',
+        };
+      }
+      if (input.selectedLender !== undefined || input.lenderId !== undefined) {
+        const pairing = assertProductTransferLenderMatch(effectiveExistingProduct, {
+          lenderId: input.lenderId,
+          lenderName: input.selectedLender ?? input.lenderOtherName,
+        });
+        if (!pairing.ok) {
+          return { error: 'BUSINESS_RULE_VIOLATION' as const, message: pairing.message };
+        }
+      }
+    }
+
+    const syncedRateType =
+      input.rateType !== undefined ? input.rateType : input.existingProduct?.rateType;
+    const syncedMonthlyPayment =
+      input.monthlyPayment !== undefined
+        ? input.monthlyPayment
+        : input.existingProduct?.monthlyPayment;
+    const syncedInitialRateEndsAt =
+      input.initialRateEndsAt !== undefined
+        ? input.initialRateEndsAt
+        : input.existingProduct?.rateEndsAt;
+
     const propertyValue = input.propertyValue ?? existing.propertyValue ?? undefined;
     const loanAmount = input.loanAmount ?? existing.loanAmount ?? undefined;
     const ltv =
@@ -399,12 +469,26 @@ export async function updateCaseForOrg(
       ...(input.offerExpiresAt !== undefined ? { offerExpiresAt: toDate(input.offerExpiresAt) } : {}),
       ...(input.exchangeAt !== undefined ? { exchangeAt: toDate(input.exchangeAt) } : {}),
       ...(input.completionAt !== undefined ? { completionAt: toDate(input.completionAt) } : {}),
-      ...(input.rateType !== undefined ? { rateType: input.rateType } : {}),
-      ...(input.monthlyPayment !== undefined ? { monthlyPayment: input.monthlyPayment } : {}),
-      ...(input.initialRateEndsAt !== undefined ? { initialRateEndsAt: toDate(input.initialRateEndsAt) } : {}),
+      ...(syncedRateType !== undefined ? { rateType: syncedRateType } : {}),
+      ...(syncedMonthlyPayment !== undefined ? { monthlyPayment: syncedMonthlyPayment } : {}),
+      ...(syncedInitialRateEndsAt !== undefined ? { initialRateEndsAt: toDate(syncedInitialRateEndsAt) } : {}),
       ...(input.chargeType !== undefined ? { chargeType: input.chargeType } : {}),
       ...(input.isOffset !== undefined ? { isOffset: input.isOffset } : {}),
     });
+
+    if (input.existingProduct !== undefined) {
+      await deps.writeAuditLog({
+        orgId,
+        userId: options?.userId,
+        entityType: 'Case',
+        entityId: id,
+        action: 'EXISTING_PRODUCT_UPDATED',
+        diff: {
+          before: { existingProduct: existing.existingProduct ?? null },
+          after: { existingProduct: input.existingProduct },
+        },
+      });
+    }
 
     // ── PRD-18 BR-4: audit milestone date changes ─────────────────────────
     const DATE_AUDIT_FIELDS = [

@@ -15,8 +15,12 @@ import { requireVisibility } from '@/lib/auth';
 import { buildReportPrompt, SYSTEM_PROMPT, type ReportTemplate as PromptTemplate } from '@/lib/ai/buildReportPrompt';
 import { callOpenRouter, AI_AVAILABLE } from '@/lib/ai/azureClient';
 import { evaluateResearch } from '@/lib/cases/research-rules';
+import {
+  calculateProductTransferDeltas,
+  resolveReportTemplateForCase,
+} from '@/lib/cases/product-transfer';
 import { ReportTemplate } from '@ko/db';
-import { GenerateReportSchema } from '@ko/types';
+import { GenerateReportSchema, type CaseType } from '@ko/types';
 
 
 export const POST = createHandler({
@@ -60,8 +64,11 @@ export const POST = createHandler({
             );
         }
 
-        // Precondition: research rules (selected product + justification if < 3 products)
-        const research = evaluateResearch(caseRecord);
+        // Precondition: research rules (selected product + justification if < 3 products, plus existing product for PT)
+        const research = evaluateResearch({
+            ...caseRecord,
+            caseType: caseRecord.type,
+        });
         if (research.blocking.length > 0) {
             return NextResponse.json(
                 {
@@ -76,6 +83,11 @@ export const POST = createHandler({
             );
         }
 
+        const resolvedTemplateType = resolveReportTemplateForCase(
+            caseRecord.type as CaseType,
+            templateType,
+        );
+
         // Build prompt
         let selectedProduct = caseRecord.productsConsidered.find((p) => p.isSelected) ?? null;
         if (!selectedProduct && caseRecord.selectedProduct && caseRecord.selectedLender) {
@@ -89,8 +101,32 @@ export const POST = createHandler({
                 caseId: caseRecord.id,
             } as unknown as (typeof caseRecord.productsConsidered)[number];
         }
+        const existingProductRecord =
+            caseRecord.existingProduct &&
+            typeof caseRecord.existingProduct === 'object' &&
+            !Array.isArray(caseRecord.existingProduct)
+                ? (caseRecord.existingProduct as Record<string, unknown>)
+                : null;
+        const productTransferDeltas =
+            caseRecord.type === 'PRODUCT_TRANSFER' && existingProductRecord
+                ? calculateProductTransferDeltas(
+                      existingProductRecord,
+                      {
+                          rate:
+                              (selectedProduct as { rate?: number | null } | null)?.rate ??
+                              caseRecord.selectedRate ??
+                              null,
+                          monthlyPayment: caseRecord.monthlyPayment ?? null,
+                      },
+                      {
+                          loanAmount: caseRecord.loanAmount ?? null,
+                          termYears: caseRecord.termYears ?? null,
+                      },
+                  )
+                : null;
+
         const userPrompt = buildReportPrompt({
-            templateType: templateType as PromptTemplate,
+            templateType: resolvedTemplateType as PromptTemplate,
             client: caseRecord.client as Record<string, unknown>,
             caseData: {
                 id: caseRecord.id,
@@ -107,6 +143,8 @@ export const POST = createHandler({
             },
             productsConsidered: caseRecord.productsConsidered as Record<string, unknown>[],
             selectedProduct: selectedProduct as Record<string, unknown> | null,
+            existingProduct: existingProductRecord,
+            productTransferDeltas,
             adviserNotes: caseRecord.adviserNotes,
             comparisonCount: research.comparisonCount,
             comparisonShortfallReason: research.comparisonShortfallReason,
@@ -138,7 +176,7 @@ export const POST = createHandler({
         const report = await prisma.suitabilityReport.create({
             data: {
                 caseId,
-                templateType: templateType as ReportTemplate,
+                templateType: resolvedTemplateType as ReportTemplate,
                 status: 'DRAFT',
                 sections: parsed.sections ?? [],
                 generatedBy: user?.id ?? null,
@@ -154,7 +192,7 @@ export const POST = createHandler({
             diff: {
                 after: {
                     caseId,
-                    templateType,
+                    templateType: resolvedTemplateType,
                     status: 'DRAFT',
                     sectionsCount: (parsed.sections ?? []).length,
                 },

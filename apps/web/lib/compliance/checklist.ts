@@ -8,6 +8,7 @@
 
 import type { CaseStage, CaseType } from '@ko/types';
 import { isOutboundFeedbackSurvey } from '@/lib/documents/client-templates';
+import { evaluateResearch } from '@/lib/cases/research-rules';
 
 function asPreferenceRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -186,6 +187,8 @@ export interface ChecklistCaseInput {
   createdAt: Date | string;
   updatedAt?: Date | string;
   adviserNotes?: string | null;
+  comparisonNote?: string | null;
+  existingProduct?: unknown;
   selectedProduct?: string | null;
   selectedLender?: string | null;
   client: {
@@ -839,6 +842,36 @@ function evaluateItem(catalog: CatalogItem, input: ChecklistCaseInput): Complian
       return pendingItem(catalog, { actions: ['complete'] });
     }
     case 'esis': {
+      if (input.type === 'PRODUCT_TRANSFER') {
+        const research = evaluateResearch({
+          caseType: 'PRODUCT_TRANSFER',
+          existingProduct: input.existingProduct,
+          productsConsidered: input.productsConsidered,
+          selectedProduct: input.selectedProduct,
+          selectedLender: input.selectedLender,
+          comparisonNote: input.comparisonNote,
+        });
+        const ptItem = {
+          ...catalog,
+          name: 'Existing product & lender offer',
+          desc: 'Existing product (with rate end date) and recommended offer from the existing lender.',
+        };
+        const doc = findDoc(docs, [/esis/i]);
+        if (
+          research.blocking.length === 0 &&
+          (doc || records.has('ESIS') || idx >= stageIndex('OFFER') || research.hasSelectedProduct)
+        ) {
+          return doneItem(ptItem, 'complete', doc?.createdAt ?? input.updatedAt, 'Complete');
+        }
+        return pendingItem(ptItem, {
+          status: idx >= stageIndex('DIP') ? 'advisory' : 'pending',
+          badges: idx >= stageIndex('DIP') ? ['Advisory'] : undefined,
+          actions: ['complete', 'confirm'],
+          note:
+            research.blocking[0] ??
+            'Record existing product and offered deal from the existing lender.',
+        });
+      }
       const doc = findDoc(docs, [/esis/i]);
       if (doc || records.has('ESIS') || idx >= stageIndex('OFFER')) {
         return doneItem(catalog, 'complete', doc?.createdAt ?? input.updatedAt, 'Complete');

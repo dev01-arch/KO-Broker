@@ -14,6 +14,7 @@ import type {
 import type {
   CasePreviewResponse,
   CurrentRatesResponse,
+  ExistingProductInput,
   ExtractApplicantTarget,
   ImportClientsInput,
   ImportClientsResult,
@@ -34,7 +35,11 @@ import type {
   SurveyRatingsSummary,
 } from '@/lib/survey/survey-read';
 
+import type { ProductTransferDeltas } from '@/lib/cases/product-transfer';
+
 export type {
+  ExistingProductInput,
+  ProductTransferDeltas,
   CaseSurveySummary,
   ClientSurveysPayload,
   SurveyLifecycleStatus,
@@ -338,7 +343,8 @@ export interface Case extends CaseSummary {
   selectedFee?: number;
   adviserNotes?: string;
   comparisonNote?: string;
-  existingProduct?: unknown;
+  existingProduct?: ExistingProductInput;
+  productTransferDeltas?: ProductTransferDeltas;
   assignedAdviserId?: string;
   createdAt: string;
   propertyId?: string;
@@ -520,6 +526,7 @@ export interface CreateCaseInput {
   termYears?: number;
   postcode?: string;
   propertyId?: string;
+  existingProduct?: ExistingProductInput;
 }
 
 export interface UpdateCaseInput {
@@ -532,6 +539,8 @@ export interface UpdateCaseInput {
   selectedRate?: number;
   selectedFee?: number;
   adviserNotes?: string;
+  comparisonNote?: string | null;
+  existingProduct?: ExistingProductInput | null;
   assignedAdviserId?: string | null;
   propertyId?: string | null;
   lenderId?: string | null;
@@ -1056,7 +1065,7 @@ export interface SendMessageInput {
 
 export interface GenerateReportInput {
   caseId: string;
-  templateType: ReportTemplate;
+  templateType?: ReportTemplate;
 }
 
 export interface RegenerateSectionInput {

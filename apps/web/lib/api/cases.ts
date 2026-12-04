@@ -1,4 +1,5 @@
 import type { CaseStage, CaseType, ClientType } from '@ko/types';
+import { calculateProductTransferDeltas } from '@/lib/cases/product-transfer';
 
 type CaseClient = {
   id: string;
@@ -238,6 +239,24 @@ export function serializeCaseDetail(caseRecord: {
     adviserNotes: caseRecord.adviserNotes ?? undefined,
     comparisonNote: caseRecord.comparisonNote ?? undefined,
     existingProduct: caseRecord.existingProduct ?? undefined,
+    ...(caseRecord.type === 'PRODUCT_TRANSFER' && caseRecord.existingProduct
+      ? {
+          productTransferDeltas: calculateProductTransferDeltas(
+            caseRecord.existingProduct,
+            {
+              rate:
+                caseRecord.productsConsidered?.find((p) => p.isSelected)?.rate ??
+                caseRecord.selectedRate ??
+                null,
+              monthlyPayment: caseRecord.monthlyPayment ?? null,
+            },
+            {
+              loanAmount: caseRecord.loanAmount ?? null,
+              termYears: caseRecord.termYears ?? null,
+            },
+          ),
+        }
+      : {}),
     assignedAdviserId: caseRecord.assignedAdviserId ?? undefined,
     createdAt: caseRecord.createdAt.toISOString(),
     propertyId: caseRecord.propertyId ?? undefined,

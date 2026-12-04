@@ -39,6 +39,8 @@ export interface ChecklistResult {
 
 export interface VerifyStageChecklistDeps {
     findResearchCase: (caseId: string, orgId: string) => Promise<{
+        type?: string | null;
+        existingProduct?: unknown;
         selectedProduct: string | null;
         selectedLender: string | null;
         comparisonNote: string | null;
@@ -51,6 +53,8 @@ const defaultWorkflowDeps: VerifyStageChecklistDeps = {
         prisma.case.findFirst({
             where: { id: caseId, orgId },
             select: {
+                type: true,
+                existingProduct: true,
                 selectedProduct: true,
                 selectedLender: true,
                 comparisonNote: true,
@@ -108,7 +112,10 @@ export async function verifyStageChecklist(
                 break;
             }
 
-            const research = evaluateResearch(caseRecord);
+            const research = evaluateResearch({
+                ...caseRecord,
+                caseType: caseRecord.type ?? null,
+            });
             missingItems.push(...research.blocking);
             advisoryItems.push(...research.advisory);
             break;

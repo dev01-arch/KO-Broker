@@ -7,6 +7,10 @@
 
 import type { ReportTemplate } from '@ko/types';
 import { REQUIRED_SECTIONS } from '@/lib/ai/complianceCheck';
+import {
+  maskAccountReference,
+  type ProductTransferDeltas,
+} from '@/lib/cases/product-transfer';
 
 export type { ReportTemplate };
 
@@ -16,6 +20,8 @@ export interface ReportPromptInput {
   caseData: Record<string, unknown>;
   productsConsidered: Record<string, unknown>[];
   selectedProduct?: Record<string, unknown> | null;
+  existingProduct?: Record<string, unknown> | null;
+  productTransferDeltas?: ProductTransferDeltas | null;
   adviserNotes?: string | null;
   comparisonCount?: number;
   comparisonShortfallReason?: string | null;
@@ -44,6 +50,8 @@ export function buildReportPrompt(input: ReportPromptInput): string {
     caseData,
     productsConsidered,
     selectedProduct,
+    existingProduct,
+    productTransferDeltas,
     adviserNotes,
     comparisonCount,
     comparisonShortfallReason,
@@ -53,12 +61,27 @@ export function buildReportPrompt(input: ReportPromptInput): string {
   const sections = REQUIRED_SECTIONS[templateType];
   const resolvedCount = comparisonCount ?? productsConsidered.length;
 
+  const sanitisedExisting = existingProduct
+    ? {
+        ...existingProduct,
+        ...(typeof existingProduct.accountReference === 'string'
+          ? { accountReference: maskAccountReference(existingProduct.accountReference) }
+          : {}),
+      }
+    : null;
+
   return [
     `Template: ${templateType}.`,
     `Required sections (in order): ${sections.join(' | ')}.`,
     `Use kebab-case ids derived from each section title (e.g. "Client Introduction" → "client-introduction").`,
     `Client: ${JSON.stringify(client)}.`,
     `Case: ${JSON.stringify(caseData)}.`,
+    sanitisedExisting
+      ? `Existing product (for Existing Product Summary section): ${JSON.stringify(sanitisedExisting)}.`
+      : '',
+    productTransferDeltas
+      ? `Rate & payment comparison deltas (for Rate Comparison section): ${JSON.stringify(productTransferDeltas)}.`
+      : '',
     `Products considered (${resolvedCount}): ${JSON.stringify(productsConsidered)}.`,
     selectedProduct ? `Selected product: ${JSON.stringify(selectedProduct)}.` : 'No product selected.',
     comparisonShortfallReason

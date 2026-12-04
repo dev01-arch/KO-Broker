@@ -11,6 +11,10 @@ import {
 import { callOpenRouter, isReportAiAvailable } from '@/lib/ai/azureClient';
 import { evaluateResearch } from '@/lib/cases/research-rules';
 import {
+  calculateProductTransferDeltas,
+  resolveReportTemplateForCase,
+} from '@/lib/cases/product-transfer';
+import {
   generateReportPdfBuffer,
 } from '@/lib/pdf/generateReportPdf';
 import { uploadToR2 } from '@/lib/storage/r2';
@@ -21,7 +25,7 @@ import {
 import {
   sendSMSRecommendationNotification,
 } from '@/lib/notifications/sms';
-import type { ReportTemplate } from '@ko/types';
+import type { CaseType, ReportTemplate } from '@ko/types';
 import type { Prisma } from '@ko/db';
 
 function shouldUseDevStore(error: unknown) {
@@ -125,6 +129,7 @@ export interface AiReportCaseRecord {
   selectedRate: number | null;
   adviserNotes: string | null;
   comparisonNote: string | null;
+  existingProduct?: unknown;
   client: { isVulnerable?: boolean | null } & Record<string, unknown>;
   factFind: { completedAt: Date | null } | null;
   productsConsidered: Array<{ isSelected: boolean } & Record<string, unknown>>;
@@ -168,7 +173,7 @@ const defaultCreateAiReportDeps: CreateAiReportDeps = {
 
 export async function createAiReportForOrg(
   orgId: string,
-  input: { caseId: string; templateType: ReportTemplate; generatedBy?: string },
+  input: { caseId: string; templateType?: ReportTemplate; generatedBy?: string },
   deps: CreateAiReportDeps = defaultCreateAiReportDeps,
 ) {
   try {
@@ -182,7 +187,10 @@ export async function createAiReportForOrg(
       };
     }
 
-    const research = evaluateResearch(caseRecord);
+    const research = evaluateResearch({
+      ...caseRecord,
+      caseType: caseRecord.type,
+    });
     if (research.blocking.length > 0) {
       return {
         error: 'BUSINESS_RULE_VIOLATION' as const,
@@ -198,9 +206,37 @@ export async function createAiReportForOrg(
       };
     }
 
+    const resolvedTemplateType = resolveReportTemplateForCase(
+      caseRecord.type as CaseType,
+      input.templateType,
+    );
     const selectedProduct = caseRecord.productsConsidered.find((p) => p.isSelected) ?? null;
+    const existingProductRecord =
+      caseRecord.existingProduct &&
+      typeof caseRecord.existingProduct === 'object' &&
+      !Array.isArray(caseRecord.existingProduct)
+        ? (caseRecord.existingProduct as Record<string, unknown>)
+        : null;
+    const productTransferDeltas =
+      caseRecord.type === 'PRODUCT_TRANSFER' && existingProductRecord
+        ? calculateProductTransferDeltas(
+            existingProductRecord,
+            {
+              rate:
+                (selectedProduct as { rate?: number | null } | null)?.rate ??
+                caseRecord.selectedRate ??
+                null,
+              monthlyPayment: null,
+            },
+            {
+              loanAmount: caseRecord.loanAmount ?? null,
+              termYears: caseRecord.termYears ?? null,
+            },
+          )
+        : null;
+
     const userPrompt = buildReportPrompt({
-      templateType: input.templateType as PromptTemplate,
+      templateType: resolvedTemplateType as PromptTemplate,
       client: caseRecord.client as unknown as Record<string, unknown>,
       caseData: {
         id: caseRecord.id,
@@ -217,6 +253,8 @@ export async function createAiReportForOrg(
       },
       productsConsidered: caseRecord.productsConsidered as unknown as Record<string, unknown>[],
       selectedProduct: selectedProduct as unknown as Record<string, unknown> | null,
+      existingProduct: existingProductRecord,
+      productTransferDeltas,
       adviserNotes: caseRecord.adviserNotes,
       comparisonCount: research.comparisonCount,
       comparisonShortfallReason: research.comparisonShortfallReason,
@@ -231,7 +269,7 @@ export async function createAiReportForOrg(
 
     const report = await deps.createReport({
       caseId: input.caseId,
-      templateType: input.templateType,
+      templateType: resolvedTemplateType,
       status: 'DRAFT',
       sections: sections as unknown as Prisma.InputJsonValue,
       generatedBy: input.generatedBy,
@@ -246,7 +284,7 @@ export async function createAiReportForOrg(
       diff: {
         after: {
           caseId: input.caseId,
-          templateType: input.templateType,
+          templateType: resolvedTemplateType,
           status: 'DRAFT',
           sectionsCount: sections.length,
         },
@@ -255,7 +293,14 @@ export async function createAiReportForOrg(
 
     return { report };
   } catch (error) {
-    if (shouldUseDevStore(error)) return devStore.createAiReport(orgId, input);
+    if (shouldUseDevStore(error)) {
+      const devCase = devStore.getCase(orgId, input.caseId);
+      const fallbackTemplate = resolveReportTemplateForCase(
+        (devCase?.type ?? 'PURCHASE') as CaseType,
+        input.templateType,
+      );
+      return devStore.createAiReport(orgId, { ...input, templateType: fallbackTemplate });
+    }
     throw error;
   }
 }

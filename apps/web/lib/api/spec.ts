@@ -350,6 +350,7 @@ export const ENDPOINTS: EndpointDef[] = [
             { name: 'propertyValue', in: 'body', required: false, type: 'number', description: 'Estimated property value in GBP', example: 350000 },
             { name: 'loanAmount', in: 'body', required: false, type: 'number', description: 'Requested loan amount in GBP', example: 280000 },
             { name: 'termYears', in: 'body', required: false, type: 'integer', description: 'Mortgage term in years', example: 25 },
+            { name: 'existingProduct', in: 'body', required: false, type: 'object', description: 'Existing mortgage snapshot for PRODUCT_TRANSFER cases (`lenderName`, `rateEndsAt` required for transfers, `currentRate`, `monthlyPayment`, `outstandingBalance`, `remainingTermMonths`, etc.).' },
         ],
         responses: [
             {
@@ -903,7 +904,7 @@ export const ENDPOINTS: EndpointDef[] = [
         tags: ['AI'],
         params: [
             { name: 'caseId', in: 'body', required: true, type: 'string', description: 'Case CUID', example: 'clf2xyz' },
-            { name: 'templateType', in: 'body', required: true, type: 'string', description: 'Report template type', enum: ['BTL', 'FTB', 'REMORTGAGE', 'HOME_MOVER', 'PRODUCT_TRANSFER', 'DIVORCE', 'SELF_EMPLOYED', 'VULNERABLE_OVERLAY'] },
+            { name: 'templateType', in: 'body', required: false, type: 'string', description: 'Report template type (optional — server selects PRODUCT_TRANSFER automatically for PRODUCT_TRANSFER cases)', enum: ['BTL', 'FTB', 'REMORTGAGE', 'HOME_MOVER', 'PRODUCT_TRANSFER', 'DIVORCE', 'SELF_EMPLOYED', 'VULNERABLE_OVERLAY'] },
         ],
         responses: [
             {

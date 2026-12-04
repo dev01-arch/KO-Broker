@@ -6,12 +6,16 @@
  * requiring a short `comparisonNote` justification when fewer than 3 are recorded.
  */
 
+import { parseExistingProduct } from '@/lib/cases/product-transfer';
+
 export const RESEARCH_RULES = {
   minComparisonProducts: 3,
   comparisonIsMandatory: false,
 } as const;
 
 export interface ResearchEvaluationInput {
+  caseType?: string | null;
+  existingProduct?: unknown;
   productsConsidered?: Array<{ isSelected?: boolean | null }> | null;
   selectedProduct?: string | null;
   selectedLender?: string | null;
@@ -43,7 +47,7 @@ export function evaluateComparisonAdvisory(productsCount: number): string | null
 
 /**
  * Evaluates whether a case satisfies Research-stage and suitability-report
- * product comparison rules.
+ * product comparison rules (`PRD-20` + `PRD-25 BR-3` for PRODUCT_TRANSFER).
  */
 export function evaluateResearch(input: ResearchEvaluationInput): ResearchEvaluationResult {
   const products = input.productsConsidered ?? [];
@@ -52,15 +56,32 @@ export function evaluateResearch(input: ResearchEvaluationInput): ResearchEvalua
     products.some((p) => Boolean(p.isSelected)) ||
       (input.selectedProduct?.trim() && input.selectedLender?.trim()),
   );
-  const comparisonShortfallReason = input.comparisonNote?.trim() || null;
+  const isProductTransfer = input.caseType === 'PRODUCT_TRANSFER';
+  const rawNote = input.comparisonNote?.trim() || null;
+  const comparisonShortfallReason =
+    rawNote ??
+    (isProductTransfer
+      ? 'Same-lender product transfer (single-lender recommendation; 3-product comparison advisory).'
+      : null);
 
   const blocking: string[] = [];
+  if (isProductTransfer) {
+    const existing = parseExistingProduct(input.existingProduct);
+    if (!existing || !existing.rateEndsAt) {
+      blocking.push('Existing product details (including rate end date) must be recorded for a product transfer.');
+    }
+  }
+
   if (!hasSelectedProduct) {
-    blocking.push('A selected product must be confirmed.');
+    blocking.push(
+      isProductTransfer
+        ? 'An offered product from the existing lender must be confirmed.'
+        : 'A selected product must be confirmed.',
+    );
   }
 
   const belowComparisonMin = productsCount < RESEARCH_RULES.minComparisonProducts;
-  if (belowComparisonMin) {
+  if (belowComparisonMin && !isProductTransfer) {
     if (RESEARCH_RULES.comparisonIsMandatory) {
       blocking.push(
         `At least ${RESEARCH_RULES.minComparisonProducts} products must be considered and recorded.`,

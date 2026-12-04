@@ -16,6 +16,7 @@ import { devStore } from '@/lib/api/dev-store';
 import { isPrismaConnectionError } from '@/lib/api/prisma-errors';
 import { logAuditEvent } from '@/lib/compliance/audit';
 import { clearRecommendationStale } from '@/lib/compliance/stale';
+import { assertProductTransferLenderMatch } from '@/lib/cases/product-transfer';
 import type {
   CreateProductConsideredInput,
   UpdateProductConsideredInput,
@@ -71,7 +72,7 @@ export function serializeProductConsidered(product: {
 async function assertCaseInOrg(orgId: string, caseId: string) {
   return prisma.case.findFirst({
     where: { id: caseId, orgId },
-    select: { id: true },
+    select: { id: true, type: true, existingProduct: true },
   });
 }
 
@@ -144,6 +145,16 @@ export async function createProductForCase(
     );
     if (!resolved) {
       return { error: 'VALIDATION_ERROR' as const, message: 'Invalid lenderId or lenderName is required' };
+    }
+
+    if (caseRecord.type === 'PRODUCT_TRANSFER') {
+      const pairing = assertProductTransferLenderMatch(caseRecord.existingProduct, {
+        lenderId: resolved.lenderId,
+        lenderName: resolved.lenderName,
+      });
+      if (!pairing.ok) {
+        return { error: 'VALIDATION_ERROR' as const, message: pairing.message };
+      }
     }
 
     const product = await prisma.$transaction(async (tx) => {
@@ -258,6 +269,15 @@ export async function updateProductForCase(
       );
       if (!resolved) {
         return { error: 'VALIDATION_ERROR' as const, message: 'Invalid lenderId' };
+      }
+      if (caseRecord.type === 'PRODUCT_TRANSFER') {
+        const pairing = assertProductTransferLenderMatch(caseRecord.existingProduct, {
+          lenderId: resolved.lenderId,
+          lenderName: resolved.lenderName,
+        });
+        if (!pairing.ok) {
+          return { error: 'VALIDATION_ERROR' as const, message: pairing.message };
+        }
       }
     }
 

@@ -33,13 +33,21 @@ export type ClientStatus = z.infer<typeof ClientStatusSchema>;
 export const ClientCategoryFilterSchema = z.enum(['REFERRAL', 'INDIVIDUAL', 'COMPANY']);
 export type ClientCategoryFilter = z.infer<typeof ClientCategoryFilterSchema>;
 
-export const CaseTypeSchema = z.enum([
-  'PURCHASE',
-  'REMORTGAGE',
-  'BTL',
-  'FURTHER_ADVANCE',
-  'PRODUCT_TRANSFER',
-]);
+export const CaseTypeSchema = z.enum(
+  [
+    'PURCHASE',
+    'REMORTGAGE',
+    'BTL',
+    'FURTHER_ADVANCE',
+    'PRODUCT_TRANSFER',
+  ],
+  {
+    errorMap: () => ({
+      message:
+        'Unsupported case type. Supported values: PURCHASE, REMORTGAGE, BTL, FURTHER_ADVANCE, PRODUCT_TRANSFER.',
+    }),
+  },
+);
 export type CaseType = z.infer<typeof CaseTypeSchema>;
 
 export const CaseStageSchema = z.enum([
@@ -182,7 +190,7 @@ export type PatchMessageInput = MarkMessageReadInput;
 
 export const GenerateReportSchema = z.object({
   caseId: z.string().min(1, 'Case ID is required'),
-  templateType: ReportTemplateSchema,
+  templateType: ReportTemplateSchema.optional(),
 });
 export type GenerateReportInput = z.infer<typeof GenerateReportSchema>;
 
@@ -571,16 +579,28 @@ export const UpdateClientSchema = z.object({
 });
 export type UpdateClientInput = z.infer<typeof UpdateClientSchema>;
 
-export const CreateCaseSchema = z.object({
-  clientId: z.string().min(1, 'Client is required'),
-  type: CaseTypeSchema,
-  propertyValue: z.number().positive().optional(),
-  loanAmount: z.number().positive().optional(),
-  termYears: z.number().int().positive().optional(),
-  // PRD-16 W3: postcode auto-creates a Property; propertyId links an existing one
-  postcode: z.string().min(2).max(10).transform((v) => v.trim().toUpperCase()).optional(),
-  propertyId: z.string().optional(),
-});
+export const CreateCaseSchema = z
+  .object({
+    clientId: z.string().min(1, 'Client is required'),
+    type: CaseTypeSchema,
+    propertyValue: z.number().positive().optional(),
+    loanAmount: z.number().positive().optional(),
+    termYears: z.number().int().positive().optional(),
+    // PRD-16 W3: postcode auto-creates a Property; propertyId links an existing one
+    postcode: z.string().min(2).max(10).transform((v) => v.trim().toUpperCase()).optional(),
+    propertyId: z.string().optional(),
+    // PRD-25 (BR-1, BR-2): Existing mortgage product snapshot for Product Transfers
+    existingProduct: z.lazy(() => ExistingProductSchema).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.type === 'PRODUCT_TRANSFER' && data.existingProduct && !data.existingProduct.rateEndsAt) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['existingProduct', 'rateEndsAt'],
+        message: 'Rate end date (rateEndsAt) is required for a product transfer.',
+      });
+    }
+  });
 export type CreateCaseInput = z.infer<typeof CreateCaseSchema>;
 
 export const UpdateCaseStageSchema = z.object({
