@@ -332,11 +332,18 @@ export function applyDeletedClientsToCache(qc: QueryClient, clientIds: string[])
   }
 }
 
+export const FEES_SUMMARY_QUERY_KEY = ['fees', 'summary'] as const;
+
+export function invalidateFeesSummaryInQueryCache(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: FEES_SUMMARY_QUERY_KEY, refetchType: 'active' });
+}
+
 /** Background revalidation — do not await. */
 export function softInvalidateDashboardLists(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: ['clients'], refetchType: 'active' });
   void qc.invalidateQueries({ queryKey: ['cases'], refetchType: 'active' });
   void qc.invalidateQueries({ queryKey: ['compliance'], refetchType: 'active' });
+  void qc.invalidateQueries({ queryKey: FEES_SUMMARY_QUERY_KEY, refetchType: 'active' });
   void qc.invalidateQueries({
     queryKey: dashboardBootstrapQueryKey,
     refetchType: 'none',

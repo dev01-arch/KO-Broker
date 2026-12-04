@@ -55,6 +55,7 @@ export const TAG_GROUPS: TagGroup[] = [
     { tag: 'System', color: '#6B7280', description: 'Health checks and infrastructure endpoints.' },
     { tag: 'Intelligence', color: '#0F6E56', description: 'Mortgage Intelligence — BoE rate benchmarks, HMLR price aggregates, FCA lender directory, case snapshots, and insight generation. PRD-15 / PRD-16.' },
     { tag: 'Protection', color: '#059669', description: 'Standalone client protection policies (life, IPI, CIC, life & CI, other). PRD-21.' },
+    { tag: 'Commission', color: '#D97706', description: 'Broker fee & procuration fee tracking with exact Decimal totals and RBAC. PRD-22.' },
 ];
 
 // ── Endpoint definitions ──────────────────────────────────────────────────────
@@ -2144,6 +2145,117 @@ export const ENDPOINTS: EndpointDef[] = [
             { status: 200, description: 'Protection policy deleted', example: { success: true, data: { deleted: true } } },
             { status: 403, description: 'VIEWER role blocked', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers have read-only access.' } } },
             { status: 404, description: 'Policy not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Protection policy not found' } } },
+        ],
+    },
+
+    // ── Commission & Fees (PRD-22) ──────────────────────────────────────────────
+    {
+        method: 'GET',
+        path: '/api/cases/[id]/fees',
+        summary: 'List case fees & totals',
+        description: 'Lists broker fees and procuration fees on a case with header chip totals (`expectedTotal`, `receivedTotal`, `outstandingTotal`, `writtenOffTotal`). Enforces org isolation, adviser ownership, and `VIEWER` / commission permission blocks (`403`).',
+        auth: true,
+        tags: ['Commission'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID', example: 'clf2xyz' },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Case fee rows and totals as decimal strings',
+                example: {
+                    success: true,
+                    data: {
+                        fees: [
+                            { id: 'fee_1', feeKind: 'BROKER_FEE', payer: 'CLIENT', amountExpected: '495.00', basis: 'FIXED', status: 'NOT_RECEIVED', amountReceived: '0.00' },
+                        ],
+                        totals: { expectedTotal: '495.00', receivedTotal: '0.00', outstandingTotal: '495.00', writtenOffTotal: '0.00', feeCount: 1 },
+                    },
+                },
+            },
+            { status: 403, description: 'Forbidden (VIEWER or unrestricted/hidden financial permission)', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot access commission or fee records.' } } },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/cases/[id]/fees',
+        summary: 'Create case fee line',
+        description: 'Records a broker fee or procuration fee on a case. Defaults `payer` from `feeKind` (`BROKER_FEE -> CLIENT`, `PROC_FEE -> LENDER`), calculates `PERCENT_OF_LOAN` server-side using exact base-10 math, warns cleanly when `PROC_FEE` precedes lender selection, and writes `CASE_FEE_CREATED` audit diff.',
+        auth: true,
+        tags: ['Commission'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID', example: 'clf2xyz' },
+            { name: 'feeKind', in: 'body', required: true, type: 'string', description: 'Fee type', enum: ['BROKER_FEE', 'PROC_FEE'] },
+            { name: 'payer', in: 'body', required: false, type: 'string', description: 'Defaults from feeKind', enum: ['CLIENT', 'LENDER'] },
+            { name: 'basis', in: 'body', required: false, type: 'string', description: 'FIXED or PERCENT_OF_LOAN (defaults FIXED)', enum: ['FIXED', 'PERCENT_OF_LOAN'] },
+            { name: 'amountExpected', in: 'body', required: false, type: 'string', description: 'Expected GBP amount when basis=FIXED', example: '495.00' },
+            { name: 'percent', in: 'body', required: false, type: 'string', description: 'Percent of loan when basis=PERCENT_OF_LOAN', example: '0.35' },
+        ],
+        responses: [
+            { status: 201, description: 'Fee created with updated case totals & optional warnings', example: { success: true, data: { fee: { id: 'fee_1', amountExpected: '945.00' }, totals: { expectedTotal: '945.00', receivedTotal: '0.00', outstandingTotal: '945.00', writtenOffTotal: '0.00', feeCount: 1 } } } },
+            { status: 403, description: 'Forbidden', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot access commission or fee records.' } } },
+            { status: 422, description: 'Validation error (invalid money, percent without loanAmount, or conflicting status)', example: { success: false, error: { code: 'VALIDATION_ERROR', message: 'Percentage is required for percent-of-loan fees' } } },
+        ],
+    },
+    {
+        method: 'PATCH',
+        path: '/api/cases/[id]/fees/[feeId]',
+        summary: 'Update case fee line',
+        description: 'Updates expected/received amounts, status (`NOT_RECEIVED | PARTIALLY_RECEIVED | RECEIVED | WRITTEN_OFF`), or dates, invalidates cached `/api/fees/summary`, and writes `CASE_FEE_UPDATED` audit diff.',
+        auth: true,
+        tags: ['Commission'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID' },
+            { name: 'feeId', in: 'path', required: true, type: 'string', description: 'CaseFee CUID' },
+        ],
+        responses: [
+            { status: 200, description: 'Fee updated with recalculated totals', example: { success: true, data: { fee: { id: 'fee_1', status: 'RECEIVED', amountReceived: '495.00' }, totals: { expectedTotal: '495.00', receivedTotal: '495.00', outstandingTotal: '0.00', writtenOffTotal: '0.00', feeCount: 1 } } } },
+        ],
+    },
+    {
+        method: 'DELETE',
+        path: '/api/cases/[id]/fees/[feeId]',
+        summary: 'Delete or write off case fee',
+        description: 'Hard-deletes unpaid draft fees (`NOT_RECEIVED` with `0.00` received) with `CASE_FEE_DELETED` audit; marks received/part-paid fees as `WRITTEN_OFF` (`CASE_FEE_WRITTEN_OFF`) to preserve financial audit history (Decision D6).',
+        auth: true,
+        tags: ['Commission'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID' },
+            { name: 'feeId', in: 'path', required: true, type: 'string', description: 'CaseFee CUID' },
+        ],
+        responses: [
+            { status: 200, description: 'Fee deleted or written off', example: { success: true, data: { deleted: true, writtenOff: false, totals: { expectedTotal: '0.00', receivedTotal: '0.00', outstandingTotal: '0.00', writtenOffTotal: '0.00', feeCount: 0 } } } },
+        ],
+    },
+    {
+        method: 'GET',
+        path: '/api/fees/summary',
+        summary: 'Pipeline commission & fee summary',
+        description: 'Returns SQL `groupBy` totals across visible cases (`expectedTotal`, `receivedTotal`, `outstandingTotal`, `writtenOffTotal`, `byKind`, `byStatus`, `byStage`, `overdueCount`) cached via `fees-summary-cache` / `query-cache`. Respects org & adviser scoping and `VIEWER` block (`403`).',
+        auth: true,
+        tags: ['Commission'],
+        params: [
+            { name: 'from', in: 'query', required: false, type: 'string', description: 'Filter createdAt start (YYYY-MM-DD)' },
+            { name: 'to', in: 'query', required: false, type: 'string', description: 'Filter createdAt end (YYYY-MM-DD)' },
+            { name: 'adviser', in: 'query', required: false, type: 'string', description: 'Filter by adviser user ID' },
+            { name: 'stage', in: 'query', required: false, type: 'string', description: 'Filter by case stage', enum: ['ENQUIRY', 'FACT_FIND', 'RESEARCH', 'DIP', 'OFFER', 'COMPLETION', 'ARCHIVED'] },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Pipeline commission summary',
+                example: {
+                    success: true,
+                    data: {
+                        expectedTotal: '3932.50',
+                        receivedTotal: '2190.00',
+                        outstandingTotal: '1742.50',
+                        writtenOffTotal: '595.00',
+                        overdueCount: 1,
+                    },
+                },
+            },
+            { status: 403, description: 'Forbidden', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot access commission or fee records.' } } },
         ],
     },
 ];

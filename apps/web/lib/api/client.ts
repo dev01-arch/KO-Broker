@@ -13,16 +13,23 @@ import type {
 } from '@/lib/intelligence/types';
 import type {
   CasePreviewResponse,
+  CreateCaseFeeForCaseInput,
   CreateProtectionPolicyInput,
   CurrentRatesResponse,
   ExistingProductInput,
   ExtractApplicantTarget,
+  FeeBasis,
+  FeeKind,
+  FeePayer,
+  FeeStatus,
+  FeesSummaryQuery,
   ImportClientsInput,
   ImportClientsResult,
   OverviewResponse,
   ProtectionStatus,
   ProtectionType,
   SnapshotResponse,
+  UpdateCaseFeeInput,
   UpdateProtectionPolicyInput,
 } from '@ko/types';
 import {
@@ -45,6 +52,11 @@ import type {
   ProtectionTotals,
 } from '@/lib/api/protection-data';
 
+import type {
+  FeeSummaryBreakdown,
+  FeeTotalsSummary,
+} from '@/lib/cases/fee-math';
+
 export type {
   ExistingProductInput,
   ProductTransferDeltas,
@@ -52,6 +64,15 @@ export type {
   ProtectionStatus,
   CreateProtectionPolicyInput,
   UpdateProtectionPolicyInput,
+  FeeKind,
+  FeePayer,
+  FeeBasis,
+  FeeStatus,
+  CreateCaseFeeForCaseInput,
+  UpdateCaseFeeInput,
+  FeesSummaryQuery,
+  FeeTotalsSummary,
+  FeeSummaryBreakdown,
   ClientProtectionSummary,
   ProtectionTotals,
   CaseSurveySummary,
@@ -2095,5 +2116,92 @@ export const protectionApi = {
     return apiFetch<{ deleted: boolean }>(`/api/protection/${encodeURIComponent(id)}`, token, {
       method: 'DELETE',
     });
+  },
+};
+
+// ─── Commission & Case Fees (PRD-22) ───────────────────────────────────────────
+
+export interface CaseFeeRecordView {
+  id: string;
+  orgId: string;
+  caseId?: string;
+  protectionPolicyId?: string;
+  productConsideredId?: string;
+  feeKind: FeeKind;
+  payer: FeePayer;
+  amountExpected: string;
+  basis: FeeBasis;
+  percent?: string;
+  status: FeeStatus;
+  amountReceived: string;
+  receivedAt?: string;
+  dueAt?: string;
+  reference?: string;
+  notes?: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CaseFeeMutationResponse {
+  fee: CaseFeeRecordView;
+  totals: FeeTotalsSummary;
+  warnings?: string[];
+}
+
+export const feesApi = {
+  listForCase(token: string, caseId: string) {
+    return apiFetch<{ fees: CaseFeeRecordView[]; totals: FeeTotalsSummary }>(
+      `/api/cases/${encodeURIComponent(caseId)}/fees`,
+      token,
+    );
+  },
+
+  createForCase(
+    token: string,
+    caseId: string,
+    input: Omit<CreateCaseFeeForCaseInput, 'caseId'>,
+  ) {
+    return apiFetch<CaseFeeMutationResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/fees`,
+      token,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+  },
+
+  updateForCase(
+    token: string,
+    caseId: string,
+    feeId: string,
+    input: UpdateCaseFeeInput,
+  ) {
+    return apiFetch<CaseFeeMutationResponse>(
+      `/api/cases/${encodeURIComponent(caseId)}/fees/${encodeURIComponent(feeId)}`,
+      token,
+      { method: 'PATCH', body: JSON.stringify(input) },
+    );
+  },
+
+  deleteForCase(token: string, caseId: string, feeId: string) {
+    return apiFetch<{
+      deleted: boolean;
+      writtenOff: boolean;
+      fee?: CaseFeeRecordView;
+      totals: FeeTotalsSummary;
+    }>(
+      `/api/cases/${encodeURIComponent(caseId)}/fees/${encodeURIComponent(feeId)}`,
+      token,
+      { method: 'DELETE' },
+    );
+  },
+
+  summary(token: string, query: FeesSummaryQuery = {}) {
+    const qs = new URLSearchParams();
+    if (query.from) qs.set('from', query.from);
+    if (query.to) qs.set('to', query.to);
+    if (query.adviser) qs.set('adviser', query.adviser);
+    if (query.stage) qs.set('stage', query.stage);
+    const q = qs.toString() ? `?${qs}` : '';
+    return apiFetch<FeeSummaryBreakdown>(`/api/fees/summary${q}`, token);
   },
 };

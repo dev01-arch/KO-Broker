@@ -1275,23 +1275,45 @@ const nonNegativePercentInput = z
   ])
   .transform((v) => String(v));
 
+const CaseFeeBaseShape = {
+  caseId: z.string().min(1).nullable().optional(),
+  protectionPolicyId: z.string().min(1).nullable().optional(),
+  productConsideredId: z.string().min(1).nullable().optional(),
+  feeKind: FeeKindSchema,
+  payer: FeePayerSchema.optional(),
+  basis: FeeBasisSchema.default('FIXED'),
+  amountExpected: nonNegativeMoneyInput.optional(),
+  percent: nonNegativePercentInput.nullable().optional(),
+  status: FeeStatusSchema.default('NOT_RECEIVED'),
+  amountReceived: nonNegativeMoneyInput.optional(),
+  receivedAt: caseDateField(),
+  dueAt: caseDateField(),
+  reference: z.string().trim().max(120).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+};
+
+function refineCaseFeeBasis(
+  data: { basis?: FeeBasis; amountExpected?: string; percent?: string | null },
+  ctx: z.RefinementCtx,
+) {
+  if (data.basis === 'FIXED' && data.amountExpected === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['amountExpected'],
+      message: 'Expected amount is required for fixed fees',
+    });
+  }
+  if (data.basis === 'PERCENT_OF_LOAN' && (data.percent === undefined || data.percent === null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['percent'],
+      message: 'Percentage is required for percent-of-loan fees',
+    });
+  }
+}
+
 export const CreateCaseFeeSchema = z
-  .object({
-    caseId: z.string().min(1).nullable().optional(),
-    protectionPolicyId: z.string().min(1).nullable().optional(),
-    productConsideredId: z.string().min(1).nullable().optional(),
-    feeKind: FeeKindSchema,
-    payer: FeePayerSchema.optional(),
-    basis: FeeBasisSchema.default('FIXED'),
-    amountExpected: nonNegativeMoneyInput.optional(),
-    percent: nonNegativePercentInput.nullable().optional(),
-    status: FeeStatusSchema.default('NOT_RECEIVED'),
-    amountReceived: nonNegativeMoneyInput.optional(),
-    receivedAt: caseDateField(),
-    dueAt: caseDateField(),
-    reference: z.string().trim().max(120).nullable().optional(),
-    notes: z.string().trim().max(2000).nullable().optional(),
-  })
+  .object(CaseFeeBaseShape)
   .superRefine((data, ctx) => {
     if (!data.caseId && !data.protectionPolicyId) {
       ctx.addIssue({
@@ -1300,22 +1322,15 @@ export const CreateCaseFeeSchema = z
         message: 'Either caseId or protectionPolicyId is required',
       });
     }
-    if (data.basis === 'FIXED' && data.amountExpected === undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['amountExpected'],
-        message: 'Expected amount is required for fixed fees',
-      });
-    }
-    if (data.basis === 'PERCENT_OF_LOAN' && (data.percent === undefined || data.percent === null)) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['percent'],
-        message: 'Percentage is required for percent-of-loan fees',
-      });
-    }
+    refineCaseFeeBasis(data, ctx);
   });
 export type CreateCaseFeeInput = z.infer<typeof CreateCaseFeeSchema>;
+
+/** Route-scoped fee schema for POST /api/cases/[id]/fees where `caseId` comes from the path. */
+export const CreateCaseFeeForCaseSchema = z
+  .object(CaseFeeBaseShape)
+  .superRefine(refineCaseFeeBasis);
+export type CreateCaseFeeForCaseInput = z.infer<typeof CreateCaseFeeForCaseSchema>;
 
 export const UpdateCaseFeeSchema = z.object({
   productConsideredId: z.string().min(1).nullable().optional(),
@@ -1332,3 +1347,11 @@ export const UpdateCaseFeeSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional(),
 });
 export type UpdateCaseFeeInput = z.infer<typeof UpdateCaseFeeSchema>;
+
+export const FeesSummaryQuerySchema = z.object({
+  from: caseDateField(),
+  to: caseDateField(),
+  adviser: z.string().min(1).optional(),
+  stage: CaseStageSchema.optional(),
+});
+export type FeesSummaryQuery = z.infer<typeof FeesSummaryQuerySchema>;
