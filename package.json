@@ -12,6 +12,7 @@
     "start": "pnpm --filter @ko/web start",
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
+    "test:prds": "pnpm --filter @ko/db exec tsx --tsconfig ../../apps/web/tsconfig.json ../../apps/web/scripts/run-prd-tests.ts",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md,css}\"",
     "db:generate": "pnpm --filter @ko/db generate",
