@@ -80,8 +80,14 @@ const OVERVIEW_CARDS = [
   {
     id: 'effective_new',
     seriesId: BOE_SERIES.EFFECTIVE_NEW,
-    label: 'Effective new rate',
-    subtitle: 'Actual lending, BoE M&C',
+    label: 'Effective new fixed',
+    subtitle: 'Actual fixed dwellings, BoE',
+  },
+  {
+    id: 'bank_rate',
+    seriesId: BOE_SERIES.BANK_RATE,
+    label: 'Official Bank Rate',
+    subtitle: 'BoE MPC policy rate',
   },
 ] as const;
 
@@ -120,6 +126,7 @@ export function toIntelligenceOverview(res: OverviewResponse): IntelligenceOverv
       changeLabel:
         change12mPts != null ? `${formatDeltaPts(change12mPts)} vs 12m ago` : null,
       asAt: formatMonth(wire?.asAt),
+      retrievedAt: formatDay(wire?.retrievedAt),
       tone: change12mPts == null || change12mPts === 0 ? 'neutral' : change12mPts < 0 ? 'good' : 'bad',
     };
   });
@@ -158,7 +165,9 @@ export function toIntelligenceCurrentRates(res: CurrentRatesResponse): Intellige
     fixed2yrPct: res.fixed2yr?.value ?? null,
     fixed5yrPct: res.fixed5yr?.value ?? null,
     variable75Pct: res.variable75?.value ?? null,
+    bankRatePct: res.bankRate?.value ?? null,
     asAt: formatMonth(res.fixed2yr?.asAt),
+    retrievedAt: formatDay(res.fixed2yr?.retrievedAt),
     delayed: res.fixed2yr == null,
   };
 }

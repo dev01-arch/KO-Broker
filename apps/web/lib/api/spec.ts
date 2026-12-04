@@ -1444,7 +1444,7 @@ export const ENDPOINTS: EndpointDef[] = [
         method: 'GET',
         path: '/api/cron/intelligence-rates',
         summary: 'Ingest BoE quoted rate series (GET / Vercel Cron)',
-        description: 'Vercel Cron scheduled endpoint (daily at 07:00 UTC). Ingests the 5 official Bank of England benchmark rate series (IUMBV42 2yr fixed, IUMBV45 3yr fixed, IUMBV44 5yr fixed, IUMBV47 variable 75% LTV, and IUM2W42 effective new 2yr fixed). Upserts RateSeriesPoint and updates DataFeedStatus for BOE_RATES. Protected by CRON_SECRET in production.',
+        description: 'Vercel Cron scheduled endpoint (daily at 07:00 UTC). Ingests the 6 verified Bank of England benchmark rate series via _iadb-fromshowcolumns.asp CSV (IUMBV34 2yr fixed, IUMBV42 5yr fixed, IUMBV48 variable 75% LTV, CFMBJ78 effective fixed dwellings, CFMHSDE effective avg dwellings, IUDBEDR Official Bank Rate). Validates response titles, upserts RateSeriesPoint, updates DataFeedStatus for BOE_RATES, and alerts if stale > 40 days. Protected by CRON_SECRET in production.',
         auth: false,
         tags: ['Intelligence'],
         params: [
@@ -1579,22 +1579,23 @@ export const ENDPOINTS: EndpointDef[] = [
     {
         method: 'GET',
         path: '/api/intelligence/overview',
-        summary: 'Market overview (4 Rate Cards & Signal)',
-        description: 'Returns cached BoE rate benchmarks (4 cards: 2yr fixed, 5yr fixed, variable 75% LTV, and effective new 2yr fixed), 12-month changes in basis points, market signal (IMPROVING/STABLE/WORSENING), and data feed health statuses. Reads purely from local database cache with zero live HTTP calls.',
+        summary: 'Market overview (Rate Cards & Signal)',
+        description: 'Returns cached BoE rate benchmarks (2yr fixed, 5yr fixed, variable 75% LTV, effective new fixed dwellings, and Official Bank Rate), retrievedAt timestamps, 12-month changes in basis points, market signal (IMPROVING/STABLE/WORSENING), and data feed health statuses. Reads purely from local database cache with zero live HTTP calls.',
         auth: true,
         tags: ['Intelligence'],
         responses: [
             {
                 status: 200,
-                description: 'Overview data with 4 rate cards and feed health',
+                description: 'Overview data with rate cards and feed health',
                 example: {
                     success: true,
                     data: {
                         rates: [
-                            { seriesId: 'IUMBV42', label: '2yr Fixed (75% LTV)', value: 4.43, change12mBps: -48, asAt: '2026-09-01T00:00:00.000Z' },
-                            { seriesId: 'IUMBV44', label: '5yr Fixed (75% LTV)', value: 4.18, change12mBps: -35, asAt: '2026-09-01T00:00:00.000Z' },
-                            { seriesId: 'IUMBV47', label: 'Variable (75% LTV)', value: 5.75, change12mBps: -25, asAt: '2026-09-01T00:00:00.000Z' },
-                            { seriesId: 'IUM2W42', label: 'Effective New (2yr Fixed)', value: 4.29, change12mBps: -41, asAt: '2026-09-01T00:00:00.000Z' },
+                            { seriesId: 'IUMBV34', label: '2yr Fixed (75% LTV)', value: 5.39, change12mBps: -48, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                            { seriesId: 'IUMBV42', label: '5yr Fixed (75% LTV)', value: 5.19, change12mBps: -35, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                            { seriesId: 'IUMBV48', label: 'Variable Rate (75% LTV)', value: 4.22, change12mBps: -25, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                            { seriesId: 'CFMBJ78', label: 'Effective Fixed (Dwellings)', value: 3.94, change12mBps: -41, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                            { seriesId: 'IUDBEDR', label: 'Official Bank Rate', value: 4.00, change12mBps: -75, asAt: '2026-12-02T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
                         ],
                         marketSignal: 'IMPROVING',
                         feedStatuses: [
@@ -1614,7 +1615,7 @@ export const ENDPOINTS: EndpointDef[] = [
         method: 'GET',
         path: '/api/intelligence/rates/current',
         summary: 'Current benchmark rates (Calculator context)',
-        description: 'Slim payload for calculator panels and quick context widgets. Returns the three standard benchmark rates (fixed2yr, fixed5yr, variable75) and their asAt effective dates.',
+        description: 'Slim payload for calculator panels and quick context widgets. Returns fixed2yr, fixed5yr, variable75, and Official Bank Rate with asAt and retrievedAt dates.',
         auth: true,
         tags: ['Intelligence'],
         responses: [
@@ -1624,12 +1625,25 @@ export const ENDPOINTS: EndpointDef[] = [
                 example: {
                     success: true,
                     data: {
-                        fixed2yr: { value: 4.43, asAt: '2026-09-01T00:00:00.000Z' },
-                        fixed5yr: { value: 4.18, asAt: '2026-09-01T00:00:00.000Z' },
-                        variable75: { value: 5.75, asAt: '2026-09-01T00:00:00.000Z' },
+                        fixed2yr: { value: 5.39, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                        fixed5yr: { value: 5.19, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                        variable75: { value: 4.22, asAt: '2026-10-01T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
+                        bankRate: { value: 4.00, asAt: '2026-12-02T00:00:00.000Z', retrievedAt: '2026-12-04T07:00:00.000Z' },
                     },
                 },
             },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/intelligence/rates/refresh',
+        summary: 'Admin manual refresh for BoE rates (PRD-27 B27-7)',
+        description: 'Admin-only endpoint that runs BoE rate ingestion server-side without exposing CRON_SECRET to the browser.',
+        auth: true,
+        tags: ['Intelligence'],
+        responses: [
+            { status: 200, description: 'BoE ingest completed', example: { success: true, data: { feedStatus: 'success', ranAt: '2026-12-04T09:00:00.000Z', results: [] } } },
+            { status: 403, description: 'Forbidden — ADMIN role required', example: { success: false, error: { code: 'FORBIDDEN', message: 'Insufficient permissions. Required role: ADMIN' } } },
         ],
     },
 

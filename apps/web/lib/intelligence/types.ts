@@ -35,6 +35,7 @@ export type IntelligenceRateCard = {
   change12mPts: number | null;
   changeLabel: string | null;
   asAt: string | null;
+  retrievedAt?: string | null;
   tone?: 'good' | 'bad' | 'neutral';
 };
 
@@ -60,7 +61,9 @@ export type IntelligenceCurrentRates = {
   fixed5yrPct: number | null;
   /** BoE quoted variable rate at 75% LTV — the third slot Backend exposes. */
   variable75Pct: number | null;
+  bankRatePct?: number | null;
   asAt: string | null;
+  retrievedAt?: string | null;
   delayed: boolean;
 };
 

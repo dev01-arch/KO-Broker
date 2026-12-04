@@ -970,6 +970,7 @@ export interface RateCard {
   value: number;
   change12mBps: number | null;
   asAt: string;
+  retrievedAt?: string;
 }
 
 export interface FeedStatusCard {
@@ -988,10 +989,17 @@ export interface OverviewResponse {
 
 // ── GET /api/intelligence/rates/current — response ───────────────────────────
 
+export interface CurrentRatePoint {
+  value: number;
+  asAt: string;
+  retrievedAt?: string;
+}
+
 export interface CurrentRatesResponse {
-  fixed2yr: { value: number; asAt: string } | null;
-  fixed5yr: { value: number; asAt: string } | null;
-  variable75: { value: number; asAt: string } | null;
+  fixed2yr: CurrentRatePoint | null;
+  fixed5yr: CurrentRatePoint | null;
+  variable75: CurrentRatePoint | null;
+  bankRate?: CurrentRatePoint | null;
 }
 
 // ── PRD-16: Lender directory, Property, CaseNote, ClientInfoRequest schemas ───

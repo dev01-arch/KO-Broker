@@ -1712,6 +1712,14 @@ export interface HealthStatus {
     db: boolean;
     ai: boolean;
   };
+  feeds?: {
+    boe: {
+      lastSuccessAt: string | null;
+      lastAttemptAt: string | null;
+      lastError: string | null;
+      isStale: boolean;
+    };
+  };
   version: string;
 }
 

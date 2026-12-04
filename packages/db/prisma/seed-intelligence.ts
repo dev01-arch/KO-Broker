@@ -37,44 +37,52 @@ async function seedIntelligence() {
   // ── 1. RateSeriesPoint ───────────────────────────────────────────────────
   const seriesData = [
     {
-      seriesId: 'IUMBV42',
+      seriesId: 'IUMBV34',
       label: '2yr Fixed (75% LTV)',
-      currentVal: 4.43,
-      historicalVal: 4.88, // -45 bps (Improving)
+      currentVal: 5.39,
+      historicalVal: 5.84, // -45 bps (Improving)
+      rawRefCurrent: 'IUMBV34@latest',
+      rawRefHist: 'IUMBV34@12m_ago',
+    },
+    {
+      seriesId: 'IUMBV42',
+      label: '5yr Fixed (75% LTV)',
+      currentVal: 5.19,
+      historicalVal: 5.61, // -42 bps (Improving)
       rawRefCurrent: 'IUMBV42@latest',
       rawRefHist: 'IUMBV42@12m_ago',
     },
     {
-      seriesId: 'IUMBV44',
-      label: '5yr Fixed (75% LTV)',
-      currentVal: 4.18,
-      historicalVal: 4.60, // -42 bps (Improving)
-      rawRefCurrent: 'IUMBV44@latest',
-      rawRefHist: 'IUMBV44@12m_ago',
-    },
-    {
-      seriesId: 'IUMBV46',
+      seriesId: 'IUMBV48',
       label: 'Variable Rate (75% LTV)',
-      currentVal: 5.75,
-      historicalVal: 6.25, // -50 bps
-      rawRefCurrent: 'IUMBV46@latest',
-      rawRefHist: 'IUMBV46@12m_ago',
+      currentVal: 4.22,
+      historicalVal: 4.72, // -50 bps
+      rawRefCurrent: 'IUMBV48@latest',
+      rawRefHist: 'IUMBV48@12m_ago',
     },
     {
-      seriesId: 'IUMWTFA',
-      label: 'Effective Rate (New)',
-      currentVal: 4.35,
-      historicalVal: 4.70, // -35 bps
-      rawRefCurrent: 'IUMWTFA@latest',
-      rawRefHist: 'IUMWTFA@12m_ago',
+      seriesId: 'CFMBJ78',
+      label: 'Effective Fixed (Dwellings)',
+      currentVal: 3.94,
+      historicalVal: 4.29, // -35 bps
+      rawRefCurrent: 'CFMBJ78@latest',
+      rawRefHist: 'CFMBJ78@12m_ago',
     },
     {
-      seriesId: 'IUMTLMV',
-      label: 'Effective Rate (Outstanding)',
-      currentVal: 3.75,
-      historicalVal: 3.50, // +25 bps
-      rawRefCurrent: 'IUMTLMV@latest',
-      rawRefHist: 'IUMTLMV@12m_ago',
+      seriesId: 'CFMHSDE',
+      label: 'Effective Avg (Dwellings)',
+      currentVal: 4.05,
+      historicalVal: 3.80, // +25 bps
+      rawRefCurrent: 'CFMHSDE@latest',
+      rawRefHist: 'CFMHSDE@12m_ago',
+    },
+    {
+      seriesId: 'IUDBEDR',
+      label: 'Official Bank Rate',
+      currentVal: 4.00,
+      historicalVal: 4.75, // -75 bps
+      rawRefCurrent: 'IUDBEDR@latest',
+      rawRefHist: 'IUDBEDR@12m_ago',
     },
   ];
 

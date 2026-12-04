@@ -1,13 +1,8 @@
 /**
- * Rate cache query helpers — PRD-15 B4
+ * Rate cache query helpers — PRD-15 B4 & PRD-27 (BR-5, B27-2, B27-7)
  *
- * Read-only. All queries hit RateSeriesPoint (our local cache) only.
- * Never calls BoE live on a request path — that is the cron's job.
- *
- * marketSignal logic (§6.3):
- *   IMPROVING if both 2yr AND 5yr 12m change ≤ −25 bps
- *   WORSENING if both 2yr AND 5yr 12m change ≥ +25 bps
- *   else STABLE
+ * Read-only. All queries hit RateSeriesPoint / DataFeedStatus only.
+ * Never calls BoE live on a request path — that is the cron's or admin refresh's job.
  */
 
 import { prisma } from '@/lib/db';
@@ -18,32 +13,30 @@ import {
   SIGNAL_SERIES,
   BOE_SERIES_LABELS,
 } from './boe-series';
+import { BOE_STALE_ALERT_DAYS } from './boe-ingest';
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-/** Fetch the single most recent (validTo = null) row for a series, or null. */
+/** Fetch the single most recent valid (non-future, validTo = null) row for a series. */
 async function currentPoint(
   seriesId: string,
-): Promise<{ value: number; validFrom: Date } | null> {
+): Promise<{ value: number; validFrom: Date; retrievedAt: Date } | null> {
   const row = await prisma.rateSeriesPoint.findFirst({
-    where: { seriesId, validTo: null },
+    where: { seriesId, validTo: null, validFrom: { lte: new Date() } },
     orderBy: { validFrom: 'desc' },
-    select: { value: true, validFrom: true },
+    select: { value: true, validFrom: true, retrievedAt: true },
   });
   return row ?? null;
 }
 
 /**
  * Fetch the point whose validFrom was closest to ~12 months ago.
- * We look for the latest row with validFrom ≤ (now − 11.5 months) to handle
- * BoE's late-month publish schedule without over-looking back.
  */
 async function pointTwelveMonthsAgo(
   seriesId: string,
 ): Promise<{ value: number } | null> {
   const cutoff = new Date();
   cutoff.setMonth(cutoff.getMonth() - 12);
-  // Allow ±2 months tolerance
   const lowerBound = new Date(cutoff);
   lowerBound.setMonth(lowerBound.getMonth() - 2);
 
@@ -65,12 +58,12 @@ export interface RateCardData {
   label: string;
   value: number;
   change12mBps: number | null;
-  asAt: string; // ISO date string
+  asAt: string; // ISO date string of data observation
+  retrievedAt: string; // ISO date string of when KO ingested the observation
 }
 
 /**
- * Load the overview rate cards for the three headline series.
- * Returns an empty array (not fake data) if no rows exist yet.
+ * Load the overview rate cards for the benchmark series (including Bank Rate).
  */
 export async function getOverviewRateCards(): Promise<RateCardData[]> {
   const cards: RateCardData[] = [];
@@ -80,7 +73,7 @@ export async function getOverviewRateCards(): Promise<RateCardData[]> {
     const label = BOE_SERIES_LABELS[key];
 
     const current = await currentPoint(seriesId);
-    if (!current) continue; // no data yet — honest omission, not fake 0
+    if (!current) continue;
 
     const ago = await pointTwelveMonthsAgo(seriesId);
     const change12mBps =
@@ -92,6 +85,7 @@ export async function getOverviewRateCards(): Promise<RateCardData[]> {
       value: current.value,
       change12mBps,
       asAt: current.validFrom.toISOString(),
+      retrievedAt: current.retrievedAt.toISOString(),
     });
   }
 
@@ -100,7 +94,6 @@ export async function getOverviewRateCards(): Promise<RateCardData[]> {
 
 /**
  * Compute the market signal from the two signal series (2yr + 5yr fixed).
- * Returns null when either series has no data.
  */
 export async function computeMarketSignal(): Promise<MarketSignal | null> {
   const [key2yr, key5yr] = SIGNAL_SERIES;
@@ -119,7 +112,7 @@ export async function computeMarketSignal(): Promise<MarketSignal | null> {
 
   if (!ago2yr || !ago5yr) return null;
 
-  const change2yr = (current2yr.value - ago2yr.value) * 100; // bps
+  const change2yr = (current2yr.value - ago2yr.value) * 100;
   const change5yr = (current5yr.value - ago5yr.value) * 100;
 
   if (change2yr <= -25 && change5yr <= -25) return 'IMPROVING';
@@ -135,78 +128,125 @@ export interface FeedStatusData {
   isStale: boolean;
 }
 
-/** Stale windows from PRD-16 cron monitoring: monthly BoE/HMLR vs 32-day FCA grace. */
+/** Stale windows: 40-day monthly BoE/HMLR threshold (PRD-27 B27-6), 32-day FCA grace. */
 const FEED_STALE_DAYS: Record<string, number> = {
-  BOE_RATES: 45,
+  BOE_RATES: BOE_STALE_ALERT_DAYS,
   HMLR_PRICES: 45,
   FCA_LENDERS: 32,
 };
 
 const INTEL_FEED_IDS = ['BOE_RATES', 'HMLR_PRICES', 'FCA_LENDERS'] as const;
 
-/** Load DataFeedStatus rows for Intel overview (BoE, HMLR, FCA lender sync). */
-export async function getIntelFeedStatuses(): Promise<FeedStatusData[]> {
-  const rows = await prisma.dataFeedStatus.findMany({
-    where: { feedId: { in: [...INTEL_FEED_IDS] } },
-    select: {
-      feedId: true,
-      lastSuccessAt: true,
-      lastAttemptAt: true,
-      lastError: true,
-    },
-  });
+export interface FeedStatusQueryDeps {
+  findFeedRows: (feedIds: string[]) => Promise<
+    Array<{
+      feedId: string;
+      lastSuccessAt: Date | null;
+      lastAttemptAt: Date | null;
+      lastError: string | null;
+    }>
+  >;
+  nowMs: () => number;
+}
 
-  const now = Date.now();
+const defaultFeedStatusDeps: FeedStatusQueryDeps = {
+  findFeedRows: (feedIds) =>
+    prisma.dataFeedStatus.findMany({
+      where: { feedId: { in: feedIds } },
+      select: {
+        feedId: true,
+        lastSuccessAt: true,
+        lastAttemptAt: true,
+        lastError: true,
+      },
+    }),
+  nowMs: () => Date.now(),
+};
+
+export function toFeedStatusData(
+  feedId: string,
+  row: {
+    feedId: string;
+    lastSuccessAt: Date | null;
+    lastAttemptAt: Date | null;
+    lastError: string | null;
+  } | null,
+  nowMs: number,
+): FeedStatusData {
+  const staleAfterDays = FEED_STALE_DAYS[feedId] ?? 45;
+  if (!row) {
+    return {
+      feedId,
+      lastSuccessAt: null,
+      lastAttemptAt: null,
+      lastError: null,
+      isStale: true,
+    };
+  }
+  const daysSinceSuccess = row.lastSuccessAt
+    ? (nowMs - row.lastSuccessAt.getTime()) / 86_400_000
+    : Infinity;
+  return {
+    feedId: row.feedId,
+    lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
+    lastAttemptAt: row.lastAttemptAt?.toISOString() ?? null,
+    lastError: row.lastError ?? null,
+    isStale: daysSinceSuccess > staleAfterDays,
+  };
+}
+
+/** Load DataFeedStatus rows for Intel overview (BoE, HMLR, FCA lender sync). */
+export async function getIntelFeedStatuses(
+  deps: FeedStatusQueryDeps = defaultFeedStatusDeps,
+): Promise<FeedStatusData[]> {
+  const rows = await deps.findFeedRows([...INTEL_FEED_IDS]);
+  const now = deps.nowMs();
   const rowMap = new Map(rows.map((r) => [r.feedId, r]));
 
-  return INTEL_FEED_IDS.map((feedId) => {
-    const staleAfterDays = FEED_STALE_DAYS[feedId] ?? 45;
-    const row = rowMap.get(feedId);
-    if (!row) {
-      return {
-        feedId,
-        lastSuccessAt: null,
-        lastAttemptAt: null,
-        lastError: null,
-        isStale: true, // never run = stale
-      };
-    }
-    const daysSinceSuccess = row.lastSuccessAt
-      ? (now - row.lastSuccessAt.getTime()) / 86_400_000
-      : Infinity;
-    return {
-      feedId: row.feedId,
-      lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
-      lastAttemptAt: row.lastAttemptAt?.toISOString() ?? null,
-      lastError: row.lastError ?? null,
-      isStale: daysSinceSuccess > staleAfterDays,
-    };
-  });
+  return INTEL_FEED_IDS.map((feedId) =>
+    toFeedStatusData(feedId, rowMap.get(feedId) ?? null, now),
+  );
+}
+
+/** Single-feed BoE health summary used by GET /api/health (PRD-27 B27-2). */
+export async function getBoEFeedHealth(
+  deps: FeedStatusQueryDeps = defaultFeedStatusDeps,
+): Promise<FeedStatusData> {
+  const rows = await deps.findFeedRows(['BOE_RATES']);
+  return toFeedStatusData('BOE_RATES', rows[0] ?? null, deps.nowMs());
 }
 
 export interface CurrentRatesData {
-  fixed2yr: { value: number; asAt: string } | null;
-  fixed5yr: { value: number; asAt: string } | null;
-  variable75: { value: number; asAt: string } | null;
+  fixed2yr: { value: number; asAt: string; retrievedAt: string } | null;
+  fixed5yr: { value: number; asAt: string; retrievedAt: string } | null;
+  variable75: { value: number; asAt: string; retrievedAt: string } | null;
+  bankRate: { value: number; asAt: string; retrievedAt: string } | null;
 }
 
 /**
  * Slim payload for the Calculator market context panel.
- * Returns nulls (not fake values) when data is absent.
  */
 export async function getCurrentRates(): Promise<CurrentRatesData> {
-  const toSlot = (point: { value: number; validFrom: Date } | null) =>
-    point ? { value: point.value, asAt: point.validFrom.toISOString() } : null;
+  const toSlot = (point: { value: number; validFrom: Date; retrievedAt: Date } | null) =>
+    point
+      ? {
+          value: point.value,
+          asAt: point.validFrom.toISOString(),
+          retrievedAt: point.retrievedAt.toISOString(),
+        }
+      : null;
 
-  const [fixed2yr, fixed5yr, variable75] = await Promise.all([
+  const [fixed2yr, fixed5yr, variable75, bankRate] = await Promise.all([
     currentPoint(BOE_SERIES.FIXED_2YR_75LTV),
     currentPoint(BOE_SERIES.FIXED_5YR_75LTV),
     currentPoint(BOE_SERIES.VARIABLE_75LTV),
+    currentPoint(BOE_SERIES.BANK_RATE),
   ]);
 
   return {
     fixed2yr: toSlot(fixed2yr),
     fixed5yr: toSlot(fixed5yr),
     variable75: toSlot(variable75),
+    bankRate: toSlot(bankRate),
   };
 }
