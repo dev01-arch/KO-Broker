@@ -13,13 +13,17 @@ import type {
 } from '@/lib/intelligence/types';
 import type {
   CasePreviewResponse,
+  CreateProtectionPolicyInput,
   CurrentRatesResponse,
   ExistingProductInput,
   ExtractApplicantTarget,
   ImportClientsInput,
   ImportClientsResult,
   OverviewResponse,
+  ProtectionStatus,
+  ProtectionType,
   SnapshotResponse,
+  UpdateProtectionPolicyInput,
 } from '@ko/types';
 import {
   toIntelligenceCasePreview,
@@ -36,10 +40,20 @@ import type {
 } from '@/lib/survey/survey-read';
 
 import type { ProductTransferDeltas } from '@/lib/cases/product-transfer';
+import type {
+  ClientProtectionSummary,
+  ProtectionTotals,
+} from '@/lib/api/protection-data';
 
 export type {
   ExistingProductInput,
   ProductTransferDeltas,
+  ProtectionType,
+  ProtectionStatus,
+  CreateProtectionPolicyInput,
+  UpdateProtectionPolicyInput,
+  ClientProtectionSummary,
+  ProtectionTotals,
   CaseSurveySummary,
   ClientSurveysPayload,
   SurveyLifecycleStatus,
@@ -446,9 +460,11 @@ export interface Client extends Omit<ClientSummary, '_count'> {
   vulnerabilityNotes?: string;
   cases: ClientCaseSummary[];
   properties?: ClientProperty[];
+  protectionSummary?: ClientProtectionSummary;
   _count: {
     messages: number;
     documents: number;
+    protectionPolicies?: number;
   };
 }
 
@@ -1984,5 +2000,100 @@ export const intelligenceApi = {
       token,
       { method: 'POST' },
     );
+  },
+};
+
+// ─── Protection Policies (PRD-21) ────────────────────────────────────────────
+
+export interface ProtectionPolicy {
+  id: string;
+  orgId: string;
+  clientId: string;
+  caseId?: string;
+  type: ProtectionType;
+  otherTypeName?: string;
+  provider?: string;
+  policyNumber?: string;
+  coverAmount?: number;
+  monthlyPremium?: number;
+  termYears?: number;
+  status: ProtectionStatus;
+  businessDoneAt?: string;
+  assignedMemberId?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+  client?: {
+    id: string;
+    referenceNumber: string;
+    firstName: string;
+    lastName: string;
+    companyName?: string;
+    clientType?: string;
+  };
+  case?: {
+    id: string;
+    referenceNumber: string;
+    type: string;
+    stage: string;
+  };
+  assignedMember?: {
+    id: string;
+    userId: string;
+    firstName: string;
+    lastName: string;
+  };
+}
+
+export interface ListProtectionParams {
+  clientId?: string;
+  caseId?: string;
+  type?: ProtectionType;
+  status?: ProtectionStatus;
+  adviser?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  perPage?: number;
+}
+
+export const protectionApi = {
+  list(token: string, params: ListProtectionParams = {}) {
+    const qs = new URLSearchParams();
+    if (params.clientId) qs.set('clientId', params.clientId);
+    if (params.caseId) qs.set('caseId', params.caseId);
+    if (params.type) qs.set('type', params.type);
+    if (params.status) qs.set('status', params.status);
+    if (params.adviser) qs.set('adviser', params.adviser);
+    if (params.from) qs.set('from', params.from);
+    if (params.to) qs.set('to', params.to);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.perPage) qs.set('perPage', String(params.perPage));
+    const query = qs.toString() ? `?${qs}` : '';
+    return apiFetch<ProtectionPolicy[]>(`/api/protection${query}`, token);
+  },
+
+  get(token: string, id: string) {
+    return apiFetch<ProtectionPolicy>(`/api/protection/${encodeURIComponent(id)}`, token);
+  },
+
+  create(token: string, input: CreateProtectionPolicyInput) {
+    return apiFetch<ProtectionPolicy>('/api/protection', token, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  update(token: string, id: string, input: UpdateProtectionPolicyInput) {
+    return apiFetch<ProtectionPolicy>(`/api/protection/${encodeURIComponent(id)}`, token, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
+  },
+
+  delete(token: string, id: string) {
+    return apiFetch<{ deleted: boolean }>(`/api/protection/${encodeURIComponent(id)}`, token, {
+      method: 'DELETE',
+    });
   },
 };

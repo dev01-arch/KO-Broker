@@ -54,6 +54,7 @@ export const TAG_GROUPS: TagGroup[] = [
     { tag: 'Portal', color: '#F43F5E', description: 'Client portal onboarding, authentication, fact-find, and messaging.' },
     { tag: 'System', color: '#6B7280', description: 'Health checks and infrastructure endpoints.' },
     { tag: 'Intelligence', color: '#0F6E56', description: 'Mortgage Intelligence — BoE rate benchmarks, HMLR price aggregates, FCA lender directory, case snapshots, and insight generation. PRD-15 / PRD-16.' },
+    { tag: 'Protection', color: '#059669', description: 'Standalone client protection policies (life, IPI, CIC, life & CI, other). PRD-21.' },
 ];
 
 // ── Endpoint definitions ──────────────────────────────────────────────────────
@@ -225,7 +226,8 @@ export const ENDPOINTS: EndpointDef[] = [
                         email: 'james@example.com',
                         isVulnerable: false,
                         cases: [{ id: 'clf2xyz', referenceNumber: 'KOF-2026-0001', type: 'PURCHASE', stage: 'RESEARCH' }],
-                        _count: { messages: 5, documents: 3 },
+                        _count: { messages: 5, documents: 3, protectionPolicies: 1 },
+                        protectionSummary: { count: 1, inForceCount: 1, totalMonthlyPremium: 32, totalCover: 250000 },
                     },
                 },
             },
@@ -2019,6 +2021,129 @@ export const ENDPOINTS: EndpointDef[] = [
             },
             { status: 404, description: 'Snapshot or linked case not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Snapshot not found' } } },
             { status: 409, description: 'Conflict — snapshot is not linked to a case', example: { success: false, error: { code: 'CONFLICT', message: 'This snapshot is not linked to a case. Copy to notes is only available for case-linked snapshots.' } } },
+        ],
+    },
+
+    // ── Protection Policies (PRD-21) ────────────────────────────────────────────
+    {
+        method: 'GET',
+        path: '/api/protection',
+        summary: 'List protection policies',
+        description: 'Lists org-scoped protection policies with filters (`clientId`, `caseId`, `type`, `status`, `adviser`, `from`/`to` on `businessDoneAt`), pagination, adviser scoping, and filter-aware totals (`policyCount`, `totalMonthlyPremium`, `totalCover`).',
+        auth: true,
+        tags: ['Protection'],
+        params: [
+            { name: 'clientId', in: 'query', required: false, type: 'string', description: 'Filter by client CUID' },
+            { name: 'caseId', in: 'query', required: false, type: 'string', description: 'Filter by linked mortgage case CUID' },
+            { name: 'type', in: 'query', required: false, type: 'string', description: 'Filter by policy type', enum: ['LIFE', 'INCOME_PROTECTION', 'CRITICAL_ILLNESS', 'LIFE_AND_CI', 'OTHER'] },
+            { name: 'status', in: 'query', required: false, type: 'string', description: 'Filter by status', enum: ['QUOTED', 'APPLIED', 'IN_FORCE', 'DECLINED', 'CANCELLED'] },
+            { name: 'adviser', in: 'query', required: false, type: 'string', description: 'Filter by assigned member or adviser user ID' },
+            { name: 'from', in: 'query', required: false, type: 'string', description: 'Start date (YYYY-MM-DD) for businessDoneAt', example: '2026-01-01' },
+            { name: 'to', in: 'query', required: false, type: 'string', description: 'End date (YYYY-MM-DD) for businessDoneAt', example: '2026-12-31' },
+            { name: 'page', in: 'query', required: false, type: 'integer', description: 'Page number', example: 1 },
+            { name: 'perPage', in: 'query', required: false, type: 'integer', description: 'Page size (max 100)', example: 25 },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Paginated protection policies with filter-aware totals',
+                example: {
+                    success: true,
+                    data: [
+                        {
+                            id: 'pol_1',
+                            clientId: 'clx1abc',
+                            type: 'LIFE',
+                            provider: 'Aviva',
+                            coverAmount: 250000,
+                            monthlyPremium: 32,
+                            status: 'IN_FORCE',
+                        },
+                    ],
+                    meta: {
+                        total: 1,
+                        page: 1,
+                        perPage: 25,
+                        totals: { policyCount: 1, totalMonthlyPremium: 32, totalCover: 250000 },
+                    },
+                },
+            },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/protection',
+        summary: 'Create protection policy',
+        description: 'Creates a client-linked (and optionally case-linked) protection policy. Rejects VIEWER role (403), enforces `otherTypeName` when `type === "OTHER"`, verifies `caseId` belongs to the same org & client, and writes `PROTECTION_POLICY_CREATED` audit log.',
+        auth: true,
+        tags: ['Protection'],
+        params: [
+            { name: 'clientId', in: 'body', required: true, type: 'string', description: 'Client CUID', example: 'clx1abc' },
+            { name: 'caseId', in: 'body', required: false, type: 'string', description: 'Optional linked case CUID (must belong to same client)' },
+            { name: 'type', in: 'body', required: true, type: 'string', description: 'Protection type', enum: ['LIFE', 'INCOME_PROTECTION', 'CRITICAL_ILLNESS', 'LIFE_AND_CI', 'OTHER'] },
+            { name: 'otherTypeName', in: 'body', required: false, type: 'string', description: 'Required when type === "OTHER"', example: 'Family income benefit' },
+            { name: 'provider', in: 'body', required: false, type: 'string', description: 'Insurer / provider name', example: 'Aviva' },
+            { name: 'policyNumber', in: 'body', required: false, type: 'string', description: 'Policy reference number' },
+            { name: 'coverAmount', in: 'body', required: false, type: 'number', description: 'Sum assured in GBP (>= 0)', example: 250000 },
+            { name: 'monthlyPremium', in: 'body', required: false, type: 'number', description: 'Monthly premium in GBP (>= 0)', example: 32 },
+            { name: 'termYears', in: 'body', required: false, type: 'integer', description: 'Policy term in years', example: 25 },
+            { name: 'status', in: 'body', required: false, type: 'string', description: 'Policy status (defaults to QUOTED)', enum: ['QUOTED', 'APPLIED', 'IN_FORCE', 'DECLINED', 'CANCELLED'] },
+            { name: 'businessDoneAt', in: 'body', required: false, type: 'string', description: 'ISO / YYYY-MM-DD business done date' },
+            { name: 'assignedMemberId', in: 'body', required: false, type: 'string', description: 'OrganisationMember ID' },
+            { name: 'notes', in: 'body', required: false, type: 'string', description: 'Policy notes' },
+        ],
+        responses: [
+            { status: 201, description: 'Protection policy created', example: { success: true, data: { id: 'pol_1', type: 'LIFE', status: 'IN_FORCE' } } },
+            { status: 403, description: 'VIEWER role blocked', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers have read-only access.' } } },
+            { status: 422, description: 'Validation error (e.g. missing otherTypeName or cross-client caseId)', example: { success: false, error: { code: 'VALIDATION_ERROR', message: 'Linked case must belong to the same client.' } } },
+        ],
+    },
+    {
+        method: 'GET',
+        path: '/api/protection/[id]',
+        summary: 'Get protection policy',
+        description: 'Returns a single org- & adviser-scoped protection policy.',
+        auth: true,
+        tags: ['Protection'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'ProtectionPolicy CUID', example: 'pol_1' },
+        ],
+        responses: [
+            { status: 200, description: 'Protection policy detail', example: { success: true, data: { id: 'pol_1', type: 'LIFE', status: 'IN_FORCE' } } },
+            { status: 404, description: 'Policy not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Protection policy not found' } } },
+        ],
+    },
+    {
+        method: 'PATCH',
+        path: '/api/protection/[id]',
+        summary: 'Update protection policy',
+        description: 'Updates a protection policy with VIEWER read-only guard, merged OTHER validation, same-client case check, and PROTECTION_POLICY_UPDATED diff audit.',
+        auth: true,
+        tags: ['Protection'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'ProtectionPolicy CUID', example: 'pol_1' },
+        ],
+        responses: [
+            { status: 200, description: 'Protection policy updated', example: { success: true, data: { id: 'pol_1', status: 'IN_FORCE' } } },
+            { status: 403, description: 'VIEWER role blocked', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers have read-only access.' } } },
+            { status: 404, description: 'Policy not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Protection policy not found' } } },
+            { status: 422, description: 'Validation error', example: { success: false, error: { code: 'VALIDATION_ERROR', message: 'Specify the protection type when Other is selected.' } } },
+        ],
+    },
+    {
+        method: 'DELETE',
+        path: '/api/protection/[id]',
+        summary: 'Delete protection policy',
+        description: 'Deletes a protection policy with VIEWER guard, org/adviser scoping, and PROTECTION_POLICY_DELETED audit entry.',
+        auth: true,
+        tags: ['Protection'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'ProtectionPolicy CUID', example: 'pol_1' },
+        ],
+        responses: [
+            { status: 200, description: 'Protection policy deleted', example: { success: true, data: { deleted: true } } },
+            { status: 403, description: 'VIEWER role blocked', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers have read-only access.' } } },
+            { status: 404, description: 'Policy not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Protection policy not found' } } },
         ],
     },
 ];

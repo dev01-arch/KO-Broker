@@ -6,6 +6,7 @@ import { requireVisibility, getCurrentUser, maskClientFinancials, maskCaseFinanc
 import { clientAssignedToAdviserWhere, isRestrictedAdviser } from '@/lib/auth/adviser-scope';
 import { UpdateClientSchema } from '@ko/types';
 import { deleteClientForOrg, patchClientForOrg } from '@/lib/api/clients-data';
+import { getClientProtectionSummary } from '@/lib/api/protection-data';
 
 // ── GET /api/clients/[id] ─────────────────────────────────────────────────────
 
@@ -72,7 +73,22 @@ export const GET = createParamHandler<unknown, { id: string }>({
             responseData.cases = client.cases.map((c) => maskCaseFinancials(c));
         }
 
-        return NextResponse.json({ success: true, data: responseData }, { status: 200 });
+        const protectionSummary = await getClientProtectionSummary(orgId!, id);
+
+        return NextResponse.json(
+            {
+                success: true,
+                data: {
+                    ...responseData,
+                    _count: {
+                        ...responseData._count,
+                        protectionPolicies: protectionSummary.count,
+                    },
+                    protectionSummary,
+                },
+            },
+            { status: 200 },
+        );
     },
 });
 

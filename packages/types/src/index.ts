@@ -1221,6 +1221,19 @@ export const UpdateProtectionPolicySchema = z
   });
 export type UpdateProtectionPolicyInput = z.infer<typeof UpdateProtectionPolicySchema>;
 
+export const ListProtectionPoliciesQuerySchema = z.object({
+  clientId: z.string().min(1).optional(),
+  caseId: z.string().min(1).optional(),
+  type: ProtectionTypeSchema.optional(),
+  status: ProtectionStatusSchema.optional(),
+  adviser: z.string().min(1).optional(),
+  from: caseDateField(),
+  to: caseDateField(),
+  page: z.coerce.number().int().min(1).default(1),
+  perPage: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type ListProtectionPoliciesQuery = z.infer<typeof ListProtectionPoliciesQuerySchema>;
+
 // ── PRD-22: CaseFee (Broker Commission & Fee Tracking) Schemas ────────────────
 
 export const FeeKindSchema = z.enum(['BROKER_FEE', 'PROC_FEE']);
