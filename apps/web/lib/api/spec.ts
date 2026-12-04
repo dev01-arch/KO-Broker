@@ -257,6 +257,43 @@ export const ENDPOINTS: EndpointDef[] = [
             { status: 422, description: 'Validation error', example: { success: false, error: { code: 'VALIDATION_ERROR', message: 'Request validation failed' } } },
         ],
     },
+    {
+        method: 'GET',
+        path: '/api/clients/[id]/surveys',
+        summary: 'List client feedback surveys',
+        description: 'Returns feedback survey history, statuses (`Not sent | Sent | Submitted | Expired`), score summaries, and linked COMPLIANCE documents across all cases for a client account (PRD-28 B28-4).',
+        auth: true,
+        tags: ['Clients'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Client CUID', example: 'clx1abc' },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Client survey history and latest summary',
+                example: {
+                    success: true,
+                    data: {
+                        client: { id: 'clx1abc', referenceNumber: 'KOC-2026-0001', firstName: 'Amira', lastName: 'Khan', email: 'amira@example.com', canResend: true },
+                        latestSurvey: {
+                            caseId: 'clf2xyz',
+                            caseReference: 'KOF-2026-0001',
+                            status: 'Submitted',
+                            sentAt: '2026-10-01T10:00:00.000Z',
+                            expiresAt: '2027-01-29T10:00:00.000Z',
+                            submittedAt: '2026-10-02T14:20:00.000Z',
+                            belowExpected: false,
+                            overallScore: 2.33,
+                            comment: 'Clear throughout.',
+                        },
+                        summary: { totalCases: 1, sentCount: 1, submittedCount: 1, expiredCount: 0, belowExpectedCount: 0 },
+                        surveys: [],
+                    },
+                },
+            },
+            { status: 404, description: 'Client not found or outside adviser scope', example: { success: false, error: { code: 'NOT_FOUND', message: 'Client not found' } } },
+        ],
+    },
 
     // ── Cases ────────────────────────────────────────────────────────────────────
     {
@@ -357,6 +394,48 @@ export const ENDPOINTS: EndpointDef[] = [
                 },
             },
             { status: 404, description: 'Case not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Case not found' } } },
+        ],
+    },
+    {
+        method: 'GET',
+        path: '/api/cases/[id]/survey',
+        summary: 'Get case feedback survey status & response',
+        description: 'Returns the feedback survey status (`Not sent | Sent | Submitted | Expired`), score summary, submitted answers/comment, and linked COMPLIANCE documents for a single case (PRD-28 B28-4).',
+        auth: true,
+        tags: ['Cases'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID', example: 'clf2xyz' },
+        ],
+        responses: [
+            {
+                status: 200,
+                description: 'Case survey status and optional response payload',
+                example: {
+                    success: true,
+                    data: {
+                        survey: {
+                            caseId: 'clf2xyz',
+                            caseReference: 'KOF-2026-0001',
+                            caseType: 'PURCHASE',
+                            caseStage: 'COMPLETION',
+                            clientId: 'clx1abc',
+                            clientName: 'Amira Khan',
+                            canResend: true,
+                            status: 'Sent',
+                            sentAt: '2026-10-01T10:00:00.000Z',
+                            expiresAt: '2027-01-29T10:00:00.000Z',
+                            submittedAt: null,
+                            belowExpected: false,
+                            overallScore: null,
+                            ratingsSummary: null,
+                            answers: null,
+                            comment: null,
+                            documents: [],
+                        },
+                    },
+                },
+            },
+            { status: 404, description: 'Case not found or outside adviser scope', example: { success: false, error: { code: 'NOT_FOUND', message: 'Case not found' } } },
         ],
     },
     {

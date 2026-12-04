@@ -27,8 +27,18 @@ import {
   toIntelligenceSnapshot,
 } from '@/lib/api/intelligence-adapters';
 import { clearCachedSessionToken } from '@/lib/api/session-token';
+import type {
+  CaseSurveySummary,
+  ClientSurveysPayload,
+  SurveyLifecycleStatus,
+  SurveyRatingsSummary,
+} from '@/lib/survey/survey-read';
 
 export type {
+  CaseSurveySummary,
+  ClientSurveysPayload,
+  SurveyLifecycleStatus,
+  SurveyRatingsSummary,
   CreateIntelligenceSnapshotInput,
   IntelligenceCasePreview,
   IntelligenceCurrentRates,
@@ -809,6 +819,10 @@ export const clientsApi = {
     return apiFetch<{ deleted: boolean }>(`/api/clients/${id}`, token, { method: 'DELETE' });
   },
 
+  getSurveys(token: string, id: string) {
+    return apiFetch<ClientSurveysPayload>(`/api/clients/${id}/surveys`, token);
+  },
+
   listProperties(token: string, clientId: string) {
     return apiFetch<ClientProperty[]>(`/api/clients/${clientId}/properties`, token);
   },
@@ -1115,6 +1129,10 @@ export const casesApi = {
 
   get(token: string, id: string) {
     return apiFetch<Case>(`/api/cases/${id}`, token);
+  },
+
+  getSurvey(token: string, id: string) {
+    return apiFetch<{ survey: CaseSurveySummary }>(`/api/cases/${id}/survey`, token);
   },
 
   create(token: string, input: CreateCaseInput) {

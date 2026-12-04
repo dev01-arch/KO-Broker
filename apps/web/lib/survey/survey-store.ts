@@ -17,6 +17,36 @@ import {
 
 const SURVEY_DAYS = 120;
 
+export interface SurveyStoreDeps {
+  findCaseForSend: (orgId: string, caseId: string) => Promise<{
+    id: string;
+    client: { id: string; firstName: string; email: string };
+    factFind: { clientPreferences: unknown } | null;
+    organisation: { name: string } | null;
+  } | null>;
+  findFactFindByToken: (token: string) => Promise<{
+    id: string;
+    caseId: string;
+    clientPreferences: unknown;
+    case: {
+      orgId: string;
+      clientId: string;
+      organisation: { name: string } | null;
+      client: { firstName: string; lastName: string };
+    };
+  } | null>;
+  mergePreferences: (
+    caseId: string,
+    existing: unknown,
+    patch: Record<string, unknown>,
+  ) => Promise<unknown>;
+  sendEmail: typeof sendComplianceEmail;
+  uploadText: typeof uploadToR2;
+  createDocument: typeof createDocumentForOrg;
+  now: () => number;
+  generateToken: () => string;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
@@ -36,35 +66,62 @@ async function mergePreferences(
   });
 }
 
-export async function sendCaseSurveyLink(input: {
-  orgId: string;
-  caseId: string;
-  origin: string;
-  userId?: string;
-}) {
-  const caseRecord = await prisma.case.findFirst({
-    where: { id: input.caseId, orgId: input.orgId },
-    include: {
-      client: { select: { id: true, firstName: true, email: true } },
-      factFind: { select: { clientPreferences: true } },
-      organisation: { select: { name: true } },
-    },
-  });
+const defaultSurveyStoreDeps: SurveyStoreDeps = {
+  findCaseForSend: (orgId, caseId) =>
+    prisma.case.findFirst({
+      where: { id: caseId, orgId },
+      include: {
+        client: { select: { id: true, firstName: true, email: true } },
+        factFind: { select: { clientPreferences: true } },
+        organisation: { select: { name: true } },
+      },
+    }),
+  findFactFindByToken: (token) =>
+    prisma.factFind.findFirst({
+      where: { clientPreferences: { path: ['surveyAccess', 'token'], equals: token } },
+      include: {
+        case: {
+          include: {
+            organisation: { select: { name: true } },
+            client: { select: { firstName: true, lastName: true } },
+          },
+        },
+      },
+    }),
+  mergePreferences,
+  sendEmail: sendComplianceEmail,
+  uploadText: uploadToR2,
+  createDocument: createDocumentForOrg,
+  now: () => Date.now(),
+  generateToken: () => randomBytes(24).toString('hex'),
+};
+
+export async function sendCaseSurveyLink(
+  input: {
+    orgId: string;
+    caseId: string;
+    origin: string;
+    userId?: string;
+  },
+  deps: SurveyStoreDeps = defaultSurveyStoreDeps,
+) {
+  const caseRecord = await deps.findCaseForSend(input.orgId, input.caseId);
   if (!caseRecord) return { ok: false as const, code: 'NOT_FOUND' as const, message: 'Case not found' };
   const email = caseRecord.client.email?.trim();
   if (!email) return { ok: false as const, code: 'NO_EMAIL' as const, message: 'This client has no email address.' };
 
-  const token = randomBytes(24).toString('hex');
-  const sentAt = new Date().toISOString();
-  const expiresAt = new Date(Date.now() + SURVEY_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  await mergePreferences(caseRecord.id, caseRecord.factFind?.clientPreferences, {
+  const token = deps.generateToken();
+  const nowMs = deps.now();
+  const sentAt = new Date(nowMs).toISOString();
+  const expiresAt = new Date(nowMs + SURVEY_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await deps.mergePreferences(caseRecord.id, caseRecord.factFind?.clientPreferences, {
     surveyAccess: { token, sentAt, expiresAt },
   });
 
   const link = `${input.origin.replace(/\/$/, '')}/survey/${token}`;
   const firm = caseRecord.organisation?.name || 'Your adviser';
   const safeName = (caseRecord.client.firstName || 'Client').replace(/[&<>"]/g, '');
-  const sent = await sendComplianceEmail({
+  const sent = await deps.sendEmail({
     orgId: input.orgId,
     caseId: caseRecord.id,
     clientId: caseRecord.client.id,
@@ -76,12 +133,12 @@ export async function sendCaseSurveyLink(input: {
   if (!sent) return { ok: false as const, code: 'DELIVERY_FAILED' as const, message: 'The email could not be delivered.' };
 
   const note = Buffer.from(`Feedback survey link sent ${sentAt}\n`);
-  const storageUrl = await uploadToR2(
+  const storageUrl = await deps.uploadText(
     note,
-    `orgs/${input.orgId}/cases/${caseRecord.id}/survey-sent-${Date.now()}.txt`,
+    `orgs/${input.orgId}/cases/${caseRecord.id}/survey-sent-${nowMs}.txt`,
     'text/plain',
   );
-  await createDocumentForOrg(input.orgId, {
+  await deps.createDocument(input.orgId, {
     name: 'Client Feedback Survey sent.txt',
     documentType: 'COMPLIANCE',
     caseId: caseRecord.id,
@@ -95,22 +152,18 @@ export async function sendCaseSurveyLink(input: {
   return { ok: true as const, sent: true };
 }
 
-export async function readSurveyInvite(token: string) {
-  const factFind = await prisma.factFind.findFirst({
-    where: { clientPreferences: { path: ['surveyAccess', 'token'], equals: token } },
-    include: {
-      case: {
-        include: {
-          organisation: { select: { name: true } },
-          client: { select: { firstName: true, lastName: true } },
-        },
-      },
-    },
-  });
+export async function readSurveyInvite(
+  token: string,
+  deps: SurveyStoreDeps = defaultSurveyStoreDeps,
+) {
+  const factFind = await deps.findFactFindByToken(token);
   if (!factFind) return { error: 'NOT_FOUND' as const };
   const access = asRecord(asRecord(factFind.clientPreferences)?.surveyAccess);
   const expiresAt = typeof access?.expiresAt === 'string' ? access.expiresAt : '';
-  if (!expiresAt || new Date(expiresAt).getTime() < Date.now()) return { error: 'EXPIRED' as const };
+  const expiresMs = expiresAt ? new Date(expiresAt).getTime() : NaN;
+  if (!expiresAt || Number.isNaN(expiresMs) || expiresMs < deps.now()) {
+    return { error: 'EXPIRED' as const };
+  }
   const response = asRecord(asRecord(factFind.clientPreferences)?.feedbackSurvey);
   return {
     factFind,
@@ -121,7 +174,12 @@ export async function readSurveyInvite(token: string) {
   };
 }
 
-export async function saveSurveyResponse(token: string, answers: FeedbackAnswers, comment: string) {
+export async function saveSurveyResponse(
+  token: string,
+  answers: FeedbackAnswers,
+  comment: string,
+  deps: SurveyStoreDeps = defaultSurveyStoreDeps,
+) {
   const stored: FeedbackAnswers = {
     ...Object.fromEntries(Object.entries(answers).map(([key, value]) => [key, String(value ?? '').trim()])),
     comment: comment.trim(),
@@ -129,16 +187,17 @@ export async function saveSurveyResponse(token: string, answers: FeedbackAnswers
   if (!feedbackAnswersValid(stored)) {
     return { ok: false as const, message: 'Please answer each question.' };
   }
-  const invite = await readSurveyInvite(token);
+  const invite = await readSurveyInvite(token, deps);
   if ('error' in invite) {
     return { ok: false as const, message: invite.error === 'EXPIRED' ? 'This survey link has expired.' : 'This survey link is not valid.' };
   }
   if (invite.submitted) return { ok: true as const, alreadySubmitted: true };
 
-  const submittedAt = new Date().toISOString();
+  const nowMs = deps.now();
+  const submittedAt = new Date(nowMs).toISOString();
   const belowExpected = surveyBelowExpected(stored);
   const savedComment = stored.comment.slice(0, 2000);
-  await mergePreferences(invite.factFind.caseId, invite.factFind.clientPreferences, {
+  await deps.mergePreferences(invite.factFind.caseId, invite.factFind.clientPreferences, {
     feedbackSurvey: { submittedAt, answers: stored, comment: savedComment, belowExpected },
   });
 
@@ -160,12 +219,12 @@ export async function saveSurveyResponse(token: string, answers: FeedbackAnswers
     `Additional comments: ${savedComment}`,
   ];
   const body = Buffer.from(`${lines.join('\n')}\n`);
-  const storageUrl = await uploadToR2(
+  const storageUrl = await deps.uploadText(
     body,
-    `orgs/${invite.factFind.case.orgId}/cases/${invite.factFind.caseId}/survey-response-${Date.now()}.txt`,
+    `orgs/${invite.factFind.case.orgId}/cases/${invite.factFind.caseId}/survey-response-${nowMs}.txt`,
     'text/plain',
   );
-  await createDocumentForOrg(invite.factFind.case.orgId, {
+  await deps.createDocument(invite.factFind.case.orgId, {
     name: 'Survey response.txt',
     documentType: 'COMPLIANCE',
     caseId: invite.factFind.caseId,

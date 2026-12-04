@@ -19,6 +19,7 @@ import type {
   UpdateProductConsideredInput,
 } from '@ko/types';
 import { calculateLTV } from '@ko/utils';
+import { preserveJsonKeys } from '@/lib/fact-find/preserve-json-keys';
 
 type DevUser = {
   id: string;
@@ -762,9 +763,21 @@ export const devStore = {
       }
 
       const current = store.factFinds[index];
+      const preservedPersonal = preserveJsonKeys(
+        current.personalDetails,
+        sections.personalDetails as Record<string, unknown> | undefined,
+        ['amlEvidence', 'portalFactFindForm'],
+      );
+      const preservedPreferences = preserveJsonKeys(
+        current.clientPreferences,
+        sections.clientPreferences as Record<string, unknown> | undefined,
+        ['surveyAccess', 'feedbackSurvey'],
+      );
       const updated: DevFactFind = {
         ...current,
         ...sections,
+        ...(preservedPersonal !== undefined ? { personalDetails: preservedPersonal } : {}),
+        ...(preservedPreferences !== undefined ? { clientPreferences: preservedPreferences } : {}),
         completedAt: markComplete ? now : current.completedAt,
         updatedAt: now,
       };
