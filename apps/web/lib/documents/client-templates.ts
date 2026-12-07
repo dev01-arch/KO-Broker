@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
  * The same file is also the terms of business, stored under a different name when that send runs.
  * Research and ESIS have no file in the library, so those sends stay unavailable.
  */
-export const CLIENT_TEMPLATE_IDS = ['idd', 'privacy', 'tob', 'survey', 'research', 'esis'] as const;
+export const CLIENT_TEMPLATE_IDS = ['idd', 'privacy', 'tob', 'survey', 'research', 'esis', 'dip'] as const;
 
 export type ClientTemplateId = (typeof CLIENT_TEMPLATE_IDS)[number];
 
@@ -64,6 +64,11 @@ const TEMPLATE_SPECS: TemplateSpec[] = [
   },
   { id: 'research', label: 'Research pack', storedName: 'Research pack' },
   { id: 'esis', label: 'ESIS', storedName: 'ESIS' },
+  {
+    id: 'dip',
+    label: 'Decision in Principle (platform assessment)',
+    storedName: 'Decision in Principle (platform assessment)',
+  },
 ];
 
 export function isClientTemplateId(value: string): value is ClientTemplateId {

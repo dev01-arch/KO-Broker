@@ -109,6 +109,21 @@ const PRD_SUITES: PrdSuiteSpec[] = [
     files: ['apps/web/lib/api/prd22-fees.test.ts'],
   },
   {
+    id: 'PRD-23',
+    title: 'Platform Decision in Principle (DIP) Indicative PDF',
+    businessProblem:
+      'Brokers had no early platform-only indicative borrowing assessment PDF that stays clearly separate from a lender-issued Agreement in Principle.',
+    whatTestsProve: [
+      'Calculates single & joint LTV, LTI, max borrowing, and monthly repayment deterministically via `formulas.ts` using latest BoE rates or adviser override (zero LLM math).',
+      'Returns structured `INCOMPLETE` field lists when minimums (`income`, `loanAmount`, `propertyValue`, `termYears`) are missing and blocks `Send` with `422 NO_EMAIL` when email is blank while still allowing `Generate`.',
+      'Renders valid `@react-pdf/renderer` bytes with KO branding/disclaimers, keeps insert-only document versions + `DIP_GENERATED`/`DIP_SENT` audits, and never satisfies the lender AIP checklist item.',
+    ],
+    files: [
+      'apps/web/lib/documents/prd23-dip.test.ts',
+      'apps/web/lib/documents/client-templates.test.ts',
+    ],
+  },
+  {
     id: 'PRD-24',
     title: 'Mortgage Expiry & Rate-End Renewal Alerts',
     businessProblem:

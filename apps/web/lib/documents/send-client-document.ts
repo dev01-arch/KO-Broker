@@ -8,6 +8,7 @@ import {
   type ClientTemplateId,
 } from '@/lib/documents/client-templates';
 import { generateCaseIllustration } from '@/lib/documents/generate-illustration';
+import { generateCasePlatformDip } from '@/lib/documents/generate-dip';
 import { sendCaseSurveyLink } from '@/lib/survey/survey-store';
 
 export type DisclosureDelivery = {
@@ -178,6 +179,20 @@ export async function sendCaseClientDocument(input: {
       return { ok: false, code, message: illustration.message };
     }
     return { ok: true, template: input.template, documentName: illustration.documentName };
+  }
+
+  if (input.template === 'dip') {
+    const dip = await generateCasePlatformDip({
+      orgId: input.orgId,
+      caseId: input.caseId,
+      userId: input.userId,
+      deliver: true,
+    });
+    if (!dip.ok) {
+      const code = dip.code === 'INCOMPLETE' ? 'UNAVAILABLE' : dip.code;
+      return { ok: false, code, message: dip.message };
+    }
+    return { ok: true, template: 'dip', documentName: dip.documentName };
   }
 
   if (input.template === 'survey') {

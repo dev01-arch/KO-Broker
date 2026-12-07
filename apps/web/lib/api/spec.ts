@@ -2324,4 +2324,22 @@ export const ENDPOINTS: EndpointDef[] = [
             { status: 200, description: 'Settings updated', example: { success: true, data: { leadDays: [180, 90, 30], emailEnabled: true } } },
         ],
     },
+    {
+        method: 'POST',
+        path: '/api/cases/[id]/client-documents',
+        summary: 'Generate/send firm template or Platform DIP assessment (PRD-23)',
+        description: 'Supports firm disclosure/survey sends (`template: idd | privacy | tob | survey | research | esis`) as well as deterministic Platform Decision in Principle generation/delivery (`kind: "DIP"`, `deliver?: boolean`, `assumedRatePct?`, `validityDays?`, `incomeMultiple?`). Platform DIP PDFs are filed insert-only without ticking lender AIP compliance.',
+        auth: true,
+        tags: ['Cases', 'Compliance'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID' },
+            { name: 'kind', in: 'body', required: false, type: 'string', description: 'Set `"DIP"` to generate/send a Platform Decision in Principle PDF' },
+            { name: 'assumedRatePct', in: 'body', required: false, type: 'number', description: 'Optional assumed interest rate % (defaults to latest PRD-27 BoE rate)' },
+            { name: 'validityDays', in: 'body', required: false, type: 'integer', description: 'Optional validity days (default 30)' },
+        ],
+        responses: [
+            { status: 200, description: 'Document generated/sent', example: { success: true, data: { kind: 'DIP', documentName: 'Decision in Principle (platform assessment) - KOF-2026-0001.pdf', sent: false } } },
+            { status: 422, description: 'Missing case minimums (`INCOMPLETE`) or missing client email (`NO_EMAIL`)', example: { success: false, error: { code: 'INCOMPLETE', message: 'Complete the required case/fact-find fields before generating a Platform DIP: income.' } } },
+        ],
+    },
 ];

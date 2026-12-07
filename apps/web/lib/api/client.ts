@@ -1206,15 +1206,52 @@ export const casesApi = {
     );
   },
 
-  generateIllustration(token: string, caseId: string, kind: 'esis' | 'research') {
-    return apiFetch<{ kind: string; documentName: string; sent: boolean }>(
-      `/api/cases/${caseId}/illustrations`,
-      token,
-      {
-        method: 'POST',
-        body: JSON.stringify({ kind }),
-      },
-    );
+  generateIllustration(
+    token: string,
+    caseId: string,
+    kind: 'esis' | 'research' | 'dip',
+    options?: { assumedRatePct?: number; validityDays?: number; incomeMultiple?: number },
+  ) {
+    return apiFetch<{
+      kind: string;
+      documentName: string;
+      storageUrl?: string;
+      sent: boolean;
+      snapshot?: unknown;
+    }>(`/api/cases/${caseId}/illustrations`, token, {
+      method: 'POST',
+      body: JSON.stringify({ kind, ...options }),
+    });
+  },
+
+  generatePlatformDip(
+    token: string,
+    caseId: string,
+    options?: {
+      deliver?: boolean;
+      assumedRatePct?: number;
+      validityDays?: number;
+      incomeMultiple?: number;
+    },
+  ) {
+    return apiFetch<{
+      kind: 'DIP';
+      template: 'dip';
+      documentName: string;
+      storageUrl: string;
+      sent: boolean;
+      snapshot: unknown;
+    }>(`/api/cases/${caseId}/client-documents`, token, {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: 'DIP',
+        action: options?.deliver ? 'send' : 'generate',
+        deliver: Boolean(options?.deliver),
+        assumedRatePct: options?.assumedRatePct,
+        validityDays: options?.validityDays,
+        incomeMultiple: options?.incomeMultiple,
+      }),
+    });
   },
 
   saveAmlEvidence(

@@ -9,6 +9,7 @@
 import type { CaseStage, CaseType } from '@ko/types';
 import { isOutboundFeedbackSurvey } from '@/lib/documents/client-templates';
 import { evaluateResearch } from '@/lib/cases/research-rules';
+import { isPlatformDipDocumentName } from '@/lib/documents/dip-content';
 
 function asPreferenceRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -580,8 +581,17 @@ function docsOf(input: ChecklistCaseInput): ChecklistEvidenceDoc[] {
   return input.documents ?? [];
 }
 
-function findDoc(docs: ChecklistEvidenceDoc[], patterns: RegExp[]): ChecklistEvidenceDoc | undefined {
-  return docs.find((doc) => patterns.some((re) => re.test(doc.name)));
+function findDoc(
+  docs: ChecklistEvidenceDoc[],
+  patterns: RegExp[],
+  options?: { excludePlatformDip?: boolean },
+): ChecklistEvidenceDoc | undefined {
+  return docs.find((doc) => {
+    if (options?.excludePlatformDip && isPlatformDipDocumentName(doc.name)) {
+      return false;
+    }
+    return patterns.some((re) => re.test(doc.name));
+  });
 }
 
 function hasDocType(docs: ChecklistEvidenceDoc[], type: string): ChecklistEvidenceDoc | undefined {
@@ -895,7 +905,12 @@ function evaluateItem(catalog: CatalogItem, input: ChecklistCaseInput): Complian
       });
     }
     case 'aip': {
-      const doc = findDoc(docs, [/\baip\b/i, /agreement in principle/i, /\bdip\b/i]);
+      // PRD-23 (B23-4): A platform-generated Decision in Principle must NEVER tick lender AIP.
+      const doc = findDoc(
+        docs,
+        [/\baip\b/i, /agreement in principle/i, /\bdip\b/i],
+        { excludePlatformDip: true },
+      );
       if (doc || idx >= stageIndex('DIP')) {
         return doneItem(catalog, 'complete', doc?.createdAt ?? input.updatedAt, 'Complete');
       }
@@ -1058,7 +1073,11 @@ export function toComplianceCaseRow(
 
 export function evaluateFirmDocumentLibrary(docs: ChecklistEvidenceDoc[]): FirmDocumentRow[] {
   return FIRM_DOCUMENT_LIBRARY.map((entry) => {
-    const match = findDoc(docs, entry.patterns);
+    const match = findDoc(
+      docs,
+      entry.patterns,
+      entry.id === 'aip' ? { excludePlatformDip: true } : undefined,
+    );
     return {
       id: entry.id,
       code: entry.code,
