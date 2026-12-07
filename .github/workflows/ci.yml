@@ -29,8 +29,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Generate Prisma client
-        run: pnpm db:generate
+      - name: Generate & Validate Prisma schema
+        run: pnpm db:generate && pnpm --filter @ko/db exec prisma validate
 
       - name: Typecheck
         run: pnpm typecheck
@@ -38,8 +38,8 @@ jobs:
       - name: Lint
         run: pnpm lint
 
-      # - name: Run tests
-      #   run: pnpm test
+      - name: Run full test suite & PRD verification
+        run: pnpm test:all && pnpm test:prds
 
       # Do not use root `pnpm build` here — it runs `db:push`, which needs a live DB.
       - name: Build

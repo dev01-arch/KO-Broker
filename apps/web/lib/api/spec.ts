@@ -56,6 +56,7 @@ export const TAG_GROUPS: TagGroup[] = [
     { tag: 'Intelligence', color: '#0F6E56', description: 'Mortgage Intelligence — BoE rate benchmarks, HMLR price aggregates, FCA lender directory, case snapshots, and insight generation. PRD-15 / PRD-16.' },
     { tag: 'Protection', color: '#059669', description: 'Standalone client protection policies (life, IPI, CIC, life & CI, other). PRD-21.' },
     { tag: 'Commission', color: '#D97706', description: 'Broker fee & procuration fee tracking with exact Decimal totals and RBAC. PRD-22.' },
+    { tag: 'Rate Ends', color: '#0284C7', description: 'Client existing mortgages, renewal countdowns, cron alerts, and alert settings. PRD-24.' },
 ];
 
 // ── Endpoint definitions ──────────────────────────────────────────────────────
@@ -66,7 +67,7 @@ export const ENDPOINTS: EndpointDef[] = [
         method: 'GET',
         path: '/api/health',
         summary: 'Health check',
-        description: 'Returns the operational status of core services (DB, AI). Polled by uptime monitoring every 5 minutes.',
+        description: 'Returns the operational status of core services (DB, AI) plus Bank of England feed health (`feeds.boe.isStale`, `lastSuccessAt`, `lastError`). Polled by uptime monitoring every 5 minutes.',
         auth: false,
         tags: ['System'],
         responses: [
@@ -75,8 +76,9 @@ export const ENDPOINTS: EndpointDef[] = [
                 description: 'Service is healthy',
                 example: {
                     status: 'ok',
-                    timestamp: '2026-05-19T10:00:00.000Z',
+                    timestamp: '2026-12-07T10:00:00.000Z',
                     services: { db: true, openrouter: true, openrouterModel: 'openrouter/free' },
+                    feeds: { boe: { feedId: 'BOE_RATES', lastSuccessAt: '2026-12-07T07:00:00.000Z', isStale: false } },
                     version: '0.1.0',
                 },
             },
@@ -227,8 +229,9 @@ export const ENDPOINTS: EndpointDef[] = [
                         email: 'james@example.com',
                         isVulnerable: false,
                         cases: [{ id: 'clf2xyz', referenceNumber: 'KOF-2026-0001', type: 'PURCHASE', stage: 'RESEARCH' }],
-                        _count: { messages: 5, documents: 3, protectionPolicies: 1 },
+                        _count: { messages: 5, documents: 3, protectionPolicies: 1, existingMortgages: 1 },
                         protectionSummary: { count: 1, inForceCount: 1, totalMonthlyPremium: 32, totalCover: 250000 },
+                        existingMortgages: [{ id: 'em_1', lenderName: 'Halifax', rateType: 'FIXED', daysRemaining: 74, countdownTone: 'amber' }],
                     },
                 },
             },
@@ -1663,7 +1666,7 @@ export const ENDPOINTS: EndpointDef[] = [
         method: 'GET',
         path: '/api/cron/message-email-digests',
         summary: 'Process delayed client message digest emails (GET / Vercel Cron)',
-        description: 'Vercel Cron scheduled endpoint (daily at 06:00 UTC). Sends batched email notifications for unread adviser messages. Processes up to 50 due digests per run. Protected by CRON_SECRET in production.',
+        description: 'Vercel Cron scheduled endpoint (daily at 06:00 UTC). Sends batched email notifications for unread adviser messages (up to 50 due digests per run) and piggybacks orphaned R2 upload cleanup (PRD-19) plus client rate-end renewal alerts (PRD-24). Protected by CRON_SECRET in production.',
         auth: false,
         tags: ['System'],
         params: [
@@ -2277,6 +2280,22 @@ export const ENDPOINTS: EndpointDef[] = [
         ],
     },
     {
+        method: 'GET',
+        path: '/api/existing-mortgages',
+        summary: 'List client existing mortgages (PRD-24)',
+        description: 'Lists structured ExistingMortgage records filtered by `clientId`, `window`, `adviser`, `status`, or `search`, strictly scoped by org & adviser visibility.',
+        auth: true,
+        tags: ['Rate Ends'],
+        params: [
+            { name: 'clientId', in: 'query', required: false, type: 'string', description: 'Filter by client ID' },
+            { name: 'window', in: 'query', required: false, type: 'number', description: 'Window in days (e.g. 30, 90, 180)' },
+            { name: 'status', in: 'query', required: false, type: 'string', description: 'Workflow status', enum: ['NOT_CONTACTED', 'CONTACTED', 'CASE_OPENED', 'DISMISSED'] },
+        ],
+        responses: [
+            { status: 200, description: 'Existing mortgage list', example: { success: true, data: [], meta: { total: 0, page: 1, perPage: 25 } } },
+        ],
+    },
+    {
         method: 'POST',
         path: '/api/existing-mortgages',
         summary: 'Create client existing mortgage record',
@@ -2286,6 +2305,21 @@ export const ENDPOINTS: EndpointDef[] = [
         responses: [
             { status: 201, description: 'Existing mortgage created', example: { success: true, data: { id: 'em_1', rateType: 'FIXED', daysRemaining: 74, countdownTone: 'amber' } } },
             { status: 403, description: 'Forbidden for VIEWER', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot modify existing mortgage records' } } },
+        ],
+    },
+    {
+        method: 'GET',
+        path: '/api/existing-mortgages/[id]',
+        summary: 'Get single existing mortgage record',
+        description: 'Returns a single ExistingMortgage record with computed `daysRemaining` and `countdownTone`, scoped to org and adviser visibility.',
+        auth: true,
+        tags: ['Rate Ends'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'ExistingMortgage CUID' },
+        ],
+        responses: [
+            { status: 200, description: 'Existing mortgage detail', example: { success: true, data: { id: 'em_1', rateType: 'FIXED', daysRemaining: 74, countdownTone: 'amber' } } },
+            { status: 404, description: 'Not found', example: { success: false, error: { code: 'NOT_FOUND', message: 'Existing mortgage not found' } } },
         ],
     },
     {
@@ -2300,6 +2334,62 @@ export const ENDPOINTS: EndpointDef[] = [
         ],
         responses: [
             { status: 200, description: 'Existing mortgage updated', example: { success: true, data: { id: 'em_1', workflowStatus: 'DISMISSED' } } },
+        ],
+    },
+    {
+        method: 'DELETE',
+        path: '/api/existing-mortgages/[id]',
+        summary: 'Delete existing mortgage record',
+        description: 'Deletes an ExistingMortgage record and cascades any historical RateEndAlert ledger rows, writing an `EXISTING_MORTGAGE_DELETED` audit entry. Blocks VIEWER with 403.',
+        auth: true,
+        tags: ['Rate Ends'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'ExistingMortgage CUID' },
+        ],
+        responses: [
+            { status: 200, description: 'Deleted', example: { success: true, data: { deleted: true } } },
+            { status: 403, description: 'Forbidden for VIEWER', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot delete existing mortgage records' } } },
+        ],
+    },
+    {
+        method: 'GET',
+        path: '/api/cron/rate-end-alerts',
+        summary: 'Run daily rate-end renewal alerts cron (GET)',
+        description: 'Evaluates active ExistingMortgage records against org `leadDays` (`[180, 90, 30]`) and emits idempotent `IN_APP` system messages + optional email alerts. Protected by CRON_SECRET.',
+        auth: false,
+        tags: ['System', 'Rate Ends'],
+        responses: [
+            { status: 200, description: 'Cron summary', example: { ok: true, orgsScanned: 1, mortgagesEvaluated: 5, alertsCreated: 2, skippedDuplicate: 3 } },
+            { status: 401, description: 'Unauthorized', example: { error: 'Unauthorized' } },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/cron/rate-end-alerts',
+        summary: 'Manually trigger rate-end renewal alerts (POST)',
+        description: 'Manual trigger for the idempotent rate-end renewal alert job. Protected by CRON_SECRET.',
+        auth: false,
+        tags: ['System', 'Rate Ends'],
+        responses: [
+            { status: 200, description: 'Cron summary', example: { ok: true, orgsScanned: 1, mortgagesEvaluated: 5, alertsCreated: 2, skippedDuplicate: 3 } },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/cases/[id]/illustrations',
+        summary: 'Generate ESIS, Research pack, or Platform DIP PDF (without sending email)',
+        description: 'Deterministically renders and files an ESIS, Research pack, or Platform Decision in Principle (`kind: "dip"`) PDF to R2 and `Document` (`documentType: COMPLIANCE`) without emailing the client.',
+        auth: true,
+        tags: ['Cases', 'Compliance'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'Case CUID' },
+            { name: 'kind', in: 'body', required: true, type: 'string', description: 'Document kind to generate', enum: ['esis', 'research', 'dip'] },
+            { name: 'assumedRatePct', in: 'body', required: false, type: 'number', description: 'Optional assumed rate % when `kind="dip"`' },
+            { name: 'validityDays', in: 'body', required: false, type: 'integer', description: 'Optional validity days (default 30) when `kind="dip"`' },
+        ],
+        responses: [
+            { status: 200, description: 'PDF generated and filed', example: { success: true, data: { kind: 'dip', documentName: 'Decision in Principle (platform assessment) - KOF-2026-0001.pdf', sent: false } } },
+            { status: 422, description: 'Missing case inputs (`INCOMPLETE`)', example: { success: false, error: { code: 'INCOMPLETE', message: 'Complete the required case/fact-find fields before generating a Platform DIP: income.' } } },
         ],
     },
     {

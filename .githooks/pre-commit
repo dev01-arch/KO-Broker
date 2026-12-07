@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+echo "🔍 Running pre-commit verification..."
+
+# 1. Validate Prisma schema if schema or migrations are staged
+if git diff --cached --name-only | grep -qE '^packages/db/prisma/'; then
+  echo "→ Validating Prisma schema..."
+  pnpm --filter @ko/db exec prisma validate
+fi
+
+# 2. ESLint on staged TS/TSX files under apps/web (block on errors)
+STAGED_WEB_TS=$(git diff --cached --name-only --diff-filter=ACM | grep -E '^apps/web/.*\.tsx?$' || true)
+if [ -n "$STAGED_WEB_TS" ]; then
+  echo "→ Running ESLint on staged apps/web TypeScript files..."
+  REL_FILES=$(echo "$STAGED_WEB_TS" | sed 's|^apps/web/||')
+  pnpm --filter @ko/web exec eslint --quiet $REL_FILES
+fi
+
+# 3. Typecheck + Full test suite across all files
+echo "→ Running monorepo typecheck..."
+pnpm typecheck
+
+echo "→ Running full test suite (pnpm test:all)..."
+pnpm test:all
+
+echo "✅ Pre-commit verification passed."

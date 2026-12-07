@@ -189,6 +189,17 @@ const PRD_SUITES: PrdSuiteSpec[] = [
       'apps/web/lib/survey/feedback-survey.test.ts',
     ],
   },
+  {
+    id: 'API-SPEC',
+    title: 'API Explorer Spec & Route Handler Documentation Guard',
+    businessProblem:
+      'New API endpoints can accidentally go undocumented or use tags missing from TAG_GROUPS, hiding them from /api-docs.',
+    whatTestsProve: [
+      'Verifies every tag on every endpoint in `spec.ts` exists inside `TAG_GROUPS` and no duplicate `(METHOD, path)` entries exist.',
+      'Confirms all PRD-17 through PRD-28 endpoints are documented in `spec.ts` and backed by real Next.js `route.ts` handlers on disk.',
+    ],
+    files: ['apps/web/lib/api/spec.test.ts'],
+  },
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));

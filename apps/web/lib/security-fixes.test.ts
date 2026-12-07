@@ -42,8 +42,8 @@ test('security-fixes - webhook fail-closed enforcement', async (t) => {
   });
 
   await t.test('Stripe webhook fails closed with 500 when secret is unconfigured', async () => {
-    delete process.env.STRIPE_WEBHOOK_SECRET;
     const { POST } = await import('../app/api/webhooks/stripe/route');
+    delete process.env.STRIPE_WEBHOOK_SECRET;
     const req = new Request('http://localhost/api/webhooks/stripe', {
       method: 'POST',
       body: JSON.stringify({ type: 'checkout.session.completed' }),
