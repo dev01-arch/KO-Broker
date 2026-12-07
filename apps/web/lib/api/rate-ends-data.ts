@@ -7,6 +7,7 @@ import {
   computeDaysRemainingUtc,
   getRateEndCountdownTone,
   normalizeExistingRateType,
+  parseExistingMortgageFromCaseProduct,
   parseExistingMortgageFromFactFind,
 } from '@/lib/cases/rate-end-alerts';
 import type {
@@ -691,6 +692,125 @@ export async function recordExistingMortgageOnCaseCompletion(
     }
     throw error;
   }
+}
+
+export interface CaseExistingProductSnapshot {
+  id: string;
+  orgId: string;
+  clientId: string;
+  propertyId: string | null;
+  type: string;
+  existingProduct: unknown;
+  createdAt?: Date;
+}
+
+export interface BackfillCaseExistingProductDeps {
+  findExistingByCase: (orgId: string, caseId: string) => Promise<{ id: string } | null>;
+  createRecord: (data: Record<string, unknown>) => Promise<{ id: string }>;
+  updateRecord: (id: string, data: Record<string, unknown>) => Promise<{ id: string }>;
+}
+
+const defaultCaseProductSyncDeps: BackfillCaseExistingProductDeps = {
+  async findExistingByCase(orgId, caseId) {
+    return prisma.existingMortgage.findFirst({
+      where: { orgId, sourceCaseId: caseId },
+      select: { id: true },
+    });
+  },
+  async createRecord(data) {
+    return prisma.existingMortgage.create({
+      data: data as never,
+      select: { id: true },
+    });
+  },
+  async updateRecord(id, data) {
+    return prisma.existingMortgage.update({
+      where: { id },
+      data: data as never,
+      select: { id: true },
+    });
+  },
+};
+
+/**
+ * Upserts a structured ExistingMortgage from a case's PRD-25 `existingProduct` JSON snapshot (B24-1).
+ */
+export async function syncExistingMortgageFromCaseProduct(
+  caseRecord: CaseExistingProductSnapshot,
+  deps: BackfillCaseExistingProductDeps = defaultCaseProductSyncDeps,
+) {
+  const parsed = parseExistingMortgageFromCaseProduct(
+    caseRecord.existingProduct,
+    caseRecord.createdAt ?? new Date(),
+  );
+  if (!parsed) return { synced: false as const };
+
+  const payload = {
+    orgId: caseRecord.orgId,
+    clientId: caseRecord.clientId,
+    propertyId: caseRecord.propertyId,
+    sourceCaseId: caseRecord.id,
+    lenderId: parsed.lenderId ?? null,
+    lenderOtherName: parsed.lenderOtherName,
+    productName: parsed.productName ?? null,
+    rateType: parsed.rateType,
+    currentRate: parsed.currentRate ?? null,
+    balance: parsed.balance ?? null,
+    monthlyPayment: parsed.monthlyPayment ?? null,
+    rateEndsAt: parsed.rateEndsAt ?? null,
+    ercAmount: parsed.ercAmount ?? null,
+    ercPct: parsed.ercPct ?? null,
+    ercEndsAt: parsed.ercEndsAt ?? null,
+    termEndsAt: parsed.termEndsAt ?? null,
+    accountReference: parsed.accountReference ?? null,
+    source: 'MANUAL' as const,
+    ...(caseRecord.type === 'PRODUCT_TRANSFER' ? { workflowStatus: 'CASE_OPENED' as const } : {}),
+  };
+
+  try {
+    const existing = await deps.findExistingByCase(caseRecord.orgId, caseRecord.id);
+    if (existing) {
+      const updated = await deps.updateRecord(existing.id, payload);
+      return { synced: true as const, id: updated.id, created: false };
+    }
+    const created = await deps.createRecord(payload);
+    return { synced: true as const, id: created.id, created: true };
+  } catch (error) {
+    if (isPrismaMissingColumnError(error)) {
+      return { synced: false as const, skippedPreMigration: true as const };
+    }
+    throw error;
+  }
+}
+
+/**
+ * Idempotent migration backfill migrating legacy PRD-25 Case.existingProduct JSON rows
+ * into the structured ExistingMortgage table (B24-1).
+ */
+export async function backfillExistingMortgagesFromCases(orgId?: string) {
+  const cases = await prisma.case.findMany({
+    where: orgId ? { orgId } : undefined,
+    select: {
+      id: true,
+      orgId: true,
+      clientId: true,
+      propertyId: true,
+      type: true,
+      existingProduct: true,
+      createdAt: true,
+    },
+  });
+
+  let scanned = 0;
+  let upserted = 0;
+  for (const c of cases) {
+    if (!c.existingProduct) continue;
+    scanned += 1;
+    const res = await syncExistingMortgageFromCaseProduct(c);
+    if (res.synced) upserted += 1;
+  }
+
+  return { scanned, upserted };
 }
 
 export function buildRateEndActor(user: {

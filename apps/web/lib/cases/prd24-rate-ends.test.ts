@@ -4,6 +4,7 @@ import { NextRequest } from 'next/server';
 import {
   computeDaysRemainingUtc,
   getRateEndCountdownTone,
+  parseExistingMortgageFromCaseProduct,
   parseExistingMortgageFromFactFind,
   parseRateEndSettings,
   pickThresholdForDaysRemaining,
@@ -14,6 +15,7 @@ import {
   createExistingMortgageForOrg,
   listRateEndsForOrg,
   recordExistingMortgageOnCaseCompletion,
+  syncExistingMortgageFromCaseProduct,
   updateExistingMortgageForOrg,
   type RateEndsDataDeps,
 } from '../api/rate-ends-data';
@@ -371,4 +373,86 @@ test('PRD-24 AC-4 / AC-6: CASE_COMPLETION creates ExistingMortgage with termEnds
     authorizeCronRequest(authReq, { cronSecret: 'top-secret', nodeEnv: 'production' }),
     { authorized: true },
   );
+});
+
+test('PRD-24 B24-1: parseExistingMortgageFromCaseProduct & syncExistingMortgageFromCaseProduct backfill idempotently', async () => {
+  const refDate = new Date('2026-12-07T00:00:00.000Z');
+  const parsed = parseExistingMortgageFromCaseProduct(
+    {
+      lenderName: 'Halifax',
+      productName: '2 Yr Fix 5.19%',
+      rateType: 'FIXED',
+      currentRate: 5.19,
+      rateEndsAt: '2027-06-30',
+      monthlyPayment: 1420.25,
+      outstandingBalance: 265000,
+      remainingTermMonths: 240,
+      ercPct: 2.5,
+      ercEndsAt: '2027-06-30',
+      accountReference: 'HLX99881122',
+    },
+    refDate,
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.lenderOtherName, 'Halifax');
+  assert.equal(parsed.balance, '265000.00');
+  assert.equal(parsed.monthlyPayment, '1420.25');
+  assert.equal(parsed.ercPct, '2.5000');
+  assert.equal(parsed.termEndsAt?.toISOString().slice(0, 10), '2046-12-07');
+
+  // Idempotent sync: create on first call, update on second call, sets CASE_OPENED for PRODUCT_TRANSFER
+  const byCase = new Map<string, Record<string, unknown>>();
+  const syncDeps = {
+    findExistingByCase: async (_orgId: string, caseId: string) =>
+      byCase.has(caseId) ? { id: String(byCase.get(caseId)!['id']) } : null,
+    createRecord: async (data: Record<string, unknown>) => {
+      const id = 'em_pt_backfill';
+      byCase.set(String(data['sourceCaseId']), { ...data, id });
+      return { id };
+    },
+    updateRecord: async (id: string, data: Record<string, unknown>) => {
+      byCase.set(String(data['sourceCaseId']), { ...data, id });
+      return { id };
+    },
+  };
+
+  const first = await syncExistingMortgageFromCaseProduct(
+    {
+      id: 'case_pt_1',
+      orgId: 'org_a',
+      clientId: 'cli_1',
+      propertyId: null,
+      type: 'PRODUCT_TRANSFER',
+      existingProduct: {
+        lenderName: 'Halifax',
+        currentRate: 5.19,
+        rateEndsAt: '2027-06-30',
+        outstandingBalance: 265000,
+      },
+      createdAt: refDate,
+    },
+    syncDeps,
+  );
+  assert.deepEqual(first, { synced: true, id: 'em_pt_backfill', created: true });
+  assert.equal(byCase.get('case_pt_1')?.['workflowStatus'], 'CASE_OPENED');
+
+  const second = await syncExistingMortgageFromCaseProduct(
+    {
+      id: 'case_pt_1',
+      orgId: 'org_a',
+      clientId: 'cli_1',
+      propertyId: null,
+      type: 'PRODUCT_TRANSFER',
+      existingProduct: {
+        lenderName: 'Halifax',
+        currentRate: 4.95,
+        rateEndsAt: '2027-06-30',
+        outstandingBalance: 260000,
+      },
+      createdAt: refDate,
+    },
+    syncDeps,
+  );
+  assert.deepEqual(second, { synced: true, id: 'em_pt_backfill', created: false });
+  assert.equal(byCase.get('case_pt_1')?.['balance'], '260000.00');
 });

@@ -519,7 +519,98 @@ async function main() {
     });
   }
 
-  console.log('✅ Seed complete (KO Financials org, 6 clients, 6 cases, 5 protection policies, 7 case fees).');
+  // ── ExistingMortgage fixtures at 0 / 30 / 90 / 180 / 365 days (PRD-24 B24-7) ──
+  const now = new Date();
+  const utcPlusDays = (days: number) =>
+    new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days));
+
+  const existingMortgagesSeed = [
+    {
+      id: 'seed_em_0d',
+      clientId: 'seed_client_1',
+      lenderOtherName: 'Nationwide',
+      productName: '2 Yr Fix 4.89%',
+      rateType: 'FIXED' as const,
+      currentRate: 4.89,
+      balance: new Prisma.Decimal('290000.00'),
+      monthlyPayment: new Prisma.Decimal('1540.00'),
+      rateEndsAt: utcPlusDays(0),
+      source: 'MANUAL' as const,
+      workflowStatus: 'NOT_CONTACTED' as const,
+    },
+    {
+      id: 'seed_em_30d',
+      clientId: 'seed_client_2',
+      lenderOtherName: 'Halifax',
+      productName: '5 Yr Fix 4.25%',
+      rateType: 'FIXED' as const,
+      currentRate: 4.25,
+      balance: new Prisma.Decimal('325000.00'),
+      monthlyPayment: new Prisma.Decimal('1710.00'),
+      rateEndsAt: utcPlusDays(30),
+      source: 'FACT_FIND' as const,
+      workflowStatus: 'NOT_CONTACTED' as const,
+    },
+    {
+      id: 'seed_em_90d',
+      clientId: 'seed_client_3',
+      lenderOtherName: 'Barclays',
+      productName: '2 Yr Tracker',
+      rateType: 'TRACKER' as const,
+      currentRate: 5.15,
+      balance: new Prisma.Decimal('210000.00'),
+      monthlyPayment: new Prisma.Decimal('1195.00'),
+      rateEndsAt: utcPlusDays(90),
+      source: 'MANUAL' as const,
+      workflowStatus: 'CONTACTED' as const,
+    },
+    {
+      id: 'seed_em_180d',
+      clientId: 'seed_client_4',
+      lenderOtherName: 'Santander',
+      productName: '3 Yr Fix 4.65%',
+      rateType: 'FIXED' as const,
+      currentRate: 4.65,
+      balance: new Prisma.Decimal('185000.00'),
+      monthlyPayment: new Prisma.Decimal('990.00'),
+      rateEndsAt: utcPlusDays(180),
+      source: 'CASE_COMPLETION' as const,
+      sourceCaseId: 'seed_case_4',
+      workflowStatus: 'NOT_CONTACTED' as const,
+    },
+    {
+      id: 'seed_em_365d',
+      clientId: 'seed_client_6',
+      lenderOtherName: 'HSBC',
+      productName: '5 Yr Fix 3.99%',
+      rateType: 'FIXED' as const,
+      currentRate: 3.99,
+      balance: new Prisma.Decimal('410000.00'),
+      monthlyPayment: new Prisma.Decimal('2120.00'),
+      rateEndsAt: utcPlusDays(365),
+      source: 'MANUAL' as const,
+      workflowStatus: 'NOT_CONTACTED' as const,
+    },
+  ];
+
+  for (const em of existingMortgagesSeed) {
+    await prisma.existingMortgage.upsert({
+      where: { id: em.id },
+      update: {
+        rateEndsAt: em.rateEndsAt,
+        currentRate: em.currentRate,
+        balance: em.balance,
+        monthlyPayment: em.monthlyPayment,
+        workflowStatus: em.workflowStatus,
+      },
+      create: {
+        ...em,
+        orgId: org.id,
+      },
+    });
+  }
+
+  console.log('✅ Seed complete (KO Financials org, 6 clients, 6 cases, 5 protection policies, 7 case fees, 5 existing mortgages).');
 }
 
 main()

@@ -210,6 +210,24 @@ export async function createCaseForOrg(
         select: caseListSelect,
       });
 
+      if (input.existingProduct !== undefined) {
+        void import('@/lib/api/rate-ends-data')
+          .then(({ syncExistingMortgageFromCaseProduct }) =>
+            syncExistingMortgageFromCaseProduct({
+              id: created.id,
+              orgId,
+              clientId: created.clientId,
+              propertyId: null,
+              type: created.type,
+              existingProduct: input.existingProduct,
+              createdAt: new Date(),
+            }),
+          )
+          .catch((err) => {
+            console.error('[createCaseForOrg][rate-end-sync]', err);
+          });
+      }
+
       return { case: created };
     } catch (error) {
       if (isPrismaUniqueConflict(error, 'referenceNumber') && attempt < 2) continue;
@@ -339,6 +357,7 @@ export interface UpdateCaseDeps {
   writeAuditLog: typeof logAuditEvent;
   checkStale: typeof checkAndSetRecommendationStale;
   recordCompletionMortgage?: (orgId: string, caseId: string) => Promise<unknown>;
+  syncCaseExistingProduct?: (orgId: string, caseId: string) => Promise<unknown>;
 }
 
 const defaultUpdateCaseDeps: UpdateCaseDeps = {
@@ -404,6 +423,23 @@ const defaultUpdateCaseDeps: UpdateCaseDeps = {
     if (!row) return;
     const { recordExistingMortgageOnCaseCompletion } = await import('@/lib/api/rate-ends-data');
     return recordExistingMortgageOnCaseCompletion(row);
+  },
+  syncCaseExistingProduct: async (orgId: string, caseId: string) => {
+    const row = await prisma.case.findFirst({
+      where: { id: caseId, orgId },
+      select: {
+        id: true,
+        orgId: true,
+        clientId: true,
+        propertyId: true,
+        type: true,
+        existingProduct: true,
+        createdAt: true,
+      },
+    });
+    if (!row || !row.existingProduct) return;
+    const { syncExistingMortgageFromCaseProduct } = await import('@/lib/api/rate-ends-data');
+    return syncExistingMortgageFromCaseProduct(row);
   },
 };
 
@@ -572,6 +608,12 @@ export async function updateCaseForOrg(
         changedFields,
         reason: `Case financial details updated (${changedFields.join(', ')})`,
         userId: options?.userId,
+      });
+    }
+
+    if (input.existingProduct !== undefined && deps.syncCaseExistingProduct) {
+      void deps.syncCaseExistingProduct(orgId, id).catch((err) => {
+        console.error('[updateCaseForOrg][rate-end-sync]', err);
       });
     }
 

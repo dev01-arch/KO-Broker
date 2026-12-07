@@ -11,6 +11,7 @@ export interface RateEndSettings {
 }
 
 export interface ParsedFactFindExistingMortgage {
+  lenderId?: string;
   lenderOtherName: string;
   productName?: string;
   rateType: ExistingRateType;
@@ -18,9 +19,75 @@ export interface ParsedFactFindExistingMortgage {
   balance?: string;
   monthlyPayment?: string;
   rateEndsAt?: Date;
+  ercAmount?: string;
+  ercPct?: string;
   ercEndsAt?: Date;
   termEndsAt?: Date;
   accountReference?: string;
+}
+
+/**
+ * Parses a PRD-25 Case.existingProduct JSON snapshot into ExistingMortgage fields (B24-1).
+ */
+export function parseExistingMortgageFromCaseProduct(
+  raw: unknown,
+  referenceDate: Date = new Date(),
+): ParsedFactFindExistingMortgage | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  const lenderName =
+    typeof obj.lenderName === 'string' && obj.lenderName.trim()
+      ? obj.lenderName.trim()
+      : '';
+  const lenderId =
+    typeof obj.lenderId === 'string' && obj.lenderId.trim() ? obj.lenderId.trim() : undefined;
+  const rateEndsAt = parseOptionalDate(obj.rateEndsAt);
+  if (!lenderName && !lenderId && !rateEndsAt) return null;
+
+  const balance = parseOptionalPositiveNumber(obj.outstandingBalance ?? obj.balance);
+  const monthlyPayment = parseOptionalPositiveNumber(obj.monthlyPayment);
+  const currentRate = parseOptionalPositiveNumber(obj.currentRate);
+  const ercAmount = parseOptionalPositiveNumber(obj.ercAmount);
+  const ercPctNum = parseOptionalPositiveNumber(obj.ercPct);
+  const remainingMonths =
+    typeof obj.remainingTermMonths === 'number' &&
+    Number.isInteger(obj.remainingTermMonths) &&
+    obj.remainingTermMonths > 0
+      ? obj.remainingTermMonths
+      : undefined;
+
+  const termEndsAt =
+    remainingMonths !== undefined
+      ? new Date(
+          Date.UTC(
+            referenceDate.getUTCFullYear(),
+            referenceDate.getUTCMonth() + remainingMonths,
+            referenceDate.getUTCDate(),
+          ),
+        )
+      : parseOptionalDate(obj.termEndsAt);
+
+  return {
+    lenderId,
+    lenderOtherName: lenderName || 'Existing lender',
+    productName:
+      typeof obj.productName === 'string' ? obj.productName.trim() || undefined : undefined,
+    rateType: normalizeExistingRateType(obj.rateType),
+    currentRate: currentRate !== undefined && currentRate <= 50 ? currentRate : undefined,
+    balance: formatMoneyString(balance),
+    monthlyPayment: formatMoneyString(monthlyPayment),
+    rateEndsAt,
+    ercAmount: formatMoneyString(ercAmount),
+    ercPct:
+      ercPctNum !== undefined && ercPctNum <= 100 ? ercPctNum.toFixed(4) : undefined,
+    ercEndsAt: parseOptionalDate(obj.ercEndsAt),
+    termEndsAt,
+    accountReference:
+      typeof obj.accountReference === 'string'
+        ? obj.accountReference.trim() || undefined
+        : undefined,
+  };
 }
 
 export interface RateEndAlertCandidate {
