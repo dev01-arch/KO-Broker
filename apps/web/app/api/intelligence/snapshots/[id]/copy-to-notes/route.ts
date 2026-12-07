@@ -32,7 +32,7 @@ function buildJ4Block(snapshot: {
 }): string {
   const dateLabel = snapshot.generatedAt.toLocaleDateString('en-GB', {
     day: 'numeric',
-    month: 'long',
+    month: 'numeric',
     year: 'numeric',
   });
 
@@ -43,7 +43,8 @@ function buildJ4Block(snapshot: {
 
   const ratesAsAt = sources?.rates?.asAt
     ? new Date(sources.rates.asAt).toLocaleDateString('en-GB', {
-        month: 'long',
+        day: 'numeric',
+        month: 'numeric',
         year: 'numeric',
       })
     : 'date unknown';

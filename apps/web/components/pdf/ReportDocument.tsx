@@ -774,7 +774,7 @@ export const ReportDocument: React.FC<ReportDocumentProps> = ({ report }) => {
   const clientName = `${report.case?.client?.firstName ?? ''} ${report.case?.client?.lastName ?? ''}`.trim();
   const date = new Date(report.createdAt).toLocaleDateString('en-GB', {
     day: 'numeric',
-    month: 'long',
+    month: 'numeric',
     year: 'numeric',
   });
   const referenceNumber = report.case?.referenceNumber ?? '';

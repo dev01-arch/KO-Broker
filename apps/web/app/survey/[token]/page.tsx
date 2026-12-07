@@ -40,10 +40,15 @@ function Required() {
   return <span style={{ color: '#c0392b' }}> *</span>;
 }
 
+/** Accept dd-mm-yyyy, D/M/Y, or legacy slash forms → YYYY-MM-DD. */
 function surveyDateToIso(value: string): string {
-  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value.trim());
+  const raw = value.trim();
+  const match = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/.exec(raw);
   if (!match) return '';
-  return `${match[3]}-${match[2]}-${match[1]}`;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 function isoToSurveyDate(value: string): string {
@@ -84,12 +89,12 @@ function DateField({
       <span style={{ position: 'relative', display: 'block', maxWidth: 280, marginTop: 6 }}>
         <input
           style={{ ...fieldStyle, maxWidth: 'none', width: '100%', paddingRight: 36, boxSizing: 'border-box' }}
-          placeholder="DD-MM-YYYY"
+          placeholder="dd-mm-yyyy"
           inputMode="numeric"
           autoComplete="off"
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          pattern="\d{2}-\d{2}-\d{4}"
+          pattern="\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}"
           required
         />
         <button
@@ -124,7 +129,7 @@ function DateField({
           style={{ position: 'absolute', width: 1, height: 1, opacity: 0, pointerEvents: 'none' }}
         />
       </span>
-      <span style={{ display: 'block', fontSize: 12, color: '#5f7c8a' }}>DD-MM-YYYY</span>
+      <span style={{ display: 'block', fontSize: 12, color: '#5f7c8a' }}>dd-mm-yyyy</span>
     </label>
   );
 }

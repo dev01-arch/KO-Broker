@@ -6,13 +6,13 @@ import { useClerk, useUser } from '@clerk/nextjs';
 import {
   ArrowLeft,
   AlertTriangle,
+  Bell,
   Building2,
   CheckCircle2,
   CreditCard,
   Landmark,
   Loader2,
   LogOut,
-  MessageSquare,
   Phone,
   Settings,
   Shield,
@@ -38,6 +38,12 @@ import {
 } from '@/hooks/use-settings';
 import { formatApiError } from '@/lib/api/client';
 import { useOrgRole } from '@/hooks/use-org';
+import {
+  DEFAULT_RATE_END_PREFS,
+  readRateEndPrefs,
+  writeRateEndPrefs,
+  type RateEndAlertPrefs,
+} from '@/lib/rate-end/rate-end-store';
 
 /** Hidden from the UI — code retained for future admin tooling. */
 const SHOW_ARCHIVED_SECTIONS = false;
@@ -74,8 +80,8 @@ const SETTINGS_SECTIONS: {
   },
   {
     id: 'messaging',
-    label: 'Messaging',
-    icon: MessageSquare,
+    label: 'Notification',
+    icon: Bell,
     containerBg: '#F0FDF4',
     iconColor: '#16A34A',
   },
@@ -190,6 +196,10 @@ export function IntegrationsSettingsPanel({
     emptyIntegrationsDraft(),
   );
   const [messagingDraft, setMessagingDraft] = useState<MessagingDraft>(emptyMessagingDraft());
+  const [rateEndPrefs, setRateEndPrefs] = useState<RateEndAlertPrefs>(() =>
+    typeof window === 'undefined' ? { ...DEFAULT_RATE_END_PREFS } : readRateEndPrefs(),
+  );
+  const [savingRateEndPrefs, setSavingRateEndPrefs] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -259,9 +269,13 @@ export function IntegrationsSettingsPanel({
     }
   }, [messagingData]);
 
+  useEffect(() => {
+    setRateEndPrefs(readRateEndPrefs());
+  }, []);
+
   // Never block the whole Settings shell — placeholders/cache paint immediately.
   // Section bodies hydrate as queries resolve.
-  const saving = savingIntegrations || savingMessaging;
+  const saving = savingIntegrations || savingMessaging || savingRateEndPrefs;
   // Team management lists invited advisers only; admins assign via Create Client.
   const advisers = (advisersData?.data ?? []).filter((adviser) => adviser.role !== 'ADMIN');
   const activeAdviser = activeAdviserId
@@ -315,6 +329,27 @@ export function IntegrationsSettingsPanel({
       setError(formatApiError(err, { fallback: 'Failed to save messaging settings. Please try again.' }));
     } finally {
       setSavingKey(null);
+    }
+  }
+
+  function handleRateEndPrefToggle(key: keyof RateEndAlertPrefs, enabled: boolean) {
+    setRateEndPrefs((prev) => ({ ...prev, [key]: enabled }));
+    setSaveSuccess(false);
+    setError(null);
+  }
+
+  function handleSaveRateEndPrefs() {
+    setSavingRateEndPrefs(true);
+    setSaveSuccess(false);
+    setError(null);
+    try {
+      writeRateEndPrefs(rateEndPrefs);
+      setSaveSuccess(true);
+      setTimeout(() => setSaveSuccess(false), 2500);
+    } catch {
+      setError('Failed to save rate-end alert settings. Please try again.');
+    } finally {
+      setSavingRateEndPrefs(false);
     }
   }
 
@@ -744,35 +779,93 @@ export function IntegrationsSettingsPanel({
   );
 
   const messagingSection = (
-    <div className="space-y-4">
-      <p className="text-sm text-ink-60">
-        Control how message notifications are delivered. Turning email off also cancels any
-        pending LinkedIn-style notification digests.
-      </p>
-      <EnabledToggle
-        label="In-app messages"
-        description="Allow messages in the dashboard thread and client portal."
-        enabled={messagingDraft.inApp.enabled}
-        disabled={!canEditMessaging || (saving && savingKey === 'inApp')}
-        onChange={(enabled) => void handleMessagingToggle('inApp', enabled)}
-      />
-      <EnabledToggle
-        label="Email notifications"
-        description="Send delayed notification emails when a message is waiting (preview only, via Resend)."
-        enabled={messagingDraft.email.enabled}
-        disabled={!canEditMessaging || (saving && savingKey === 'email')}
-        onChange={(enabled) => void handleMessagingToggle('email', enabled)}
-      />
-      <EnabledToggle
-        label="SMS"
-        description="Send a text to the client's mobile number (via Twilio)."
-        enabled={messagingDraft.sms.enabled}
-        disabled={!canEditMessaging || (saving && savingKey === 'sms')}
-        onChange={(enabled) => void handleMessagingToggle('sms', enabled)}
-      />
-      {!canEditMessaging && orgRole !== undefined && (
-        <p className="text-xs text-ink-60">Only organisation admins can change messaging settings.</p>
-      )}
+    <div className="space-y-8">
+      <section className="space-y-4">
+        <div>
+          <h3 className="font-heading text-sm font-bold text-ink">Messaging</h3>
+          <p className="mt-1 text-sm text-ink-60">
+            Control how message notifications are delivered. Turning email off also cancels any
+            pending LinkedIn-style notification digests.
+          </p>
+        </div>
+        <EnabledToggle
+          label="In-app messages"
+          description="Allow messages in the dashboard thread and client portal."
+          enabled={messagingDraft.inApp.enabled}
+          disabled={!canEditMessaging || (saving && savingKey === 'inApp')}
+          onChange={(enabled) => void handleMessagingToggle('inApp', enabled)}
+        />
+        <EnabledToggle
+          label="Email notifications"
+          description="Send delayed notification emails when a message is waiting (preview only, via Resend)."
+          enabled={messagingDraft.email.enabled}
+          disabled={!canEditMessaging || (saving && savingKey === 'email')}
+          onChange={(enabled) => void handleMessagingToggle('email', enabled)}
+        />
+        <EnabledToggle
+          label="SMS"
+          description="Send a text to the client's mobile number (via Twilio)."
+          enabled={messagingDraft.sms.enabled}
+          disabled={!canEditMessaging || (saving && savingKey === 'sms')}
+          onChange={(enabled) => void handleMessagingToggle('sms', enabled)}
+        />
+        {!canEditMessaging && orgRole !== undefined && (
+          <p className="text-xs text-ink-60">Only organisation admins can change messaging settings.</p>
+        )}
+      </section>
+
+      <section className="space-y-4 border-t border-ink-20 pt-8">
+        <div>
+          <h3 className="font-heading text-sm font-bold text-ink">Rate-end alerts</h3>
+          <p className="mt-1 text-sm text-ink-60">
+            Configure when assigned advisers are alerted before a client&apos;s fixed/tracker period
+            ends. Each threshold fires once per mortgage.
+          </p>
+        </div>
+        <EnabledToggle
+          label="6 months before rate ends (180 days)"
+          description="Early remortgage outreach window — recommended for rate locks."
+          enabled={rateEndPrefs.alert180}
+          disabled={!canEditMessaging || savingRateEndPrefs}
+          onChange={(enabled) => handleRateEndPrefToggle('alert180', enabled)}
+        />
+        <EnabledToggle
+          label="3 months before rate ends (90 days)"
+          description="Primary follow-up alert if no remortgage or product transfer case is open."
+          enabled={rateEndPrefs.alert90}
+          disabled={!canEditMessaging || savingRateEndPrefs}
+          onChange={(enabled) => handleRateEndPrefToggle('alert90', enabled)}
+        />
+        <EnabledToggle
+          label="1 month before rate ends (30 days)"
+          description="Urgent warning before client reverts to lender Standard Variable Rate (SVR)."
+          enabled={rateEndPrefs.alert30}
+          disabled={!canEditMessaging || savingRateEndPrefs}
+          onChange={(enabled) => handleRateEndPrefToggle('alert30', enabled)}
+        />
+        <EnabledToggle
+          label="Also send email digest to assigned adviser"
+          description="In-app notifications are always created; turn on email digest for daily summaries."
+          enabled={rateEndPrefs.emailDigest}
+          disabled={!canEditMessaging || savingRateEndPrefs}
+          onChange={(enabled) => handleRateEndPrefToggle('emailDigest', enabled)}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-xl text-xs text-ink-60">
+            Auto-skips Inactive clients, Referred clients, and clients with an open Remortgage or
+            Product Transfer case.
+          </p>
+          <button
+            type="button"
+            disabled={!canEditMessaging || savingRateEndPrefs}
+            onClick={handleSaveRateEndPrefs}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-teal-500 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-teal-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {savingRateEndPrefs ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {savingRateEndPrefs ? 'Saving…' : 'Save alert settings'}
+          </button>
+        </div>
+      </section>
     </div>
   );
 

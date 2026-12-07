@@ -51,7 +51,7 @@ export function InsightPanel({
 
   const generated = new Date(snapshot.generatedAt).toLocaleDateString('en-GB', {
     day: 'numeric',
-    month: 'short',
+    month: 'numeric',
     year: 'numeric',
   });
 

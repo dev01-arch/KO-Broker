@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@clerk/nextjs';
-import { Loader2 } from 'lucide-react';
+import { Calendar, Loader2 } from 'lucide-react';
 import {
   clientsApi,
   formatApiError,
@@ -15,6 +15,14 @@ import {
   type UpdateClientInput,
 } from '@/lib/api/client';
 import { listClientProperties, upsertCaseProperty, type PropertyDraft } from '@/lib/cases/prd16-store';
+import { isoToDmyDisplay, parseFlexibleDateToYmd } from '@/lib/cases/overview-ops';
+import {
+  formatProtectionMoney,
+  policiesForClient,
+  protectionTypeDisplay,
+  PROTECTION_STATUS_LABELS,
+  type ProtectionPolicyDraft,
+} from '@/lib/protection/protection-store';
 
 const INSURERS = [
   'Aviva',
@@ -58,12 +66,31 @@ type FormState = {
   status: ClientStatus;
 };
 
+/** Display DOB as dd-mm-yyyy in the form; persist as YYYY-MM-DD. */
 function toDateInput(value: string | Date | null | undefined): string {
   if (!value) return '';
   const raw = typeof value === 'string' ? value : value.toISOString();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const iso = raw.slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? iso : '';
+  return isoToDmyDisplay(raw) || '';
+}
+
+function toDateStorage(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return parseFlexibleDateToYmd(trimmed) || undefined;
+}
+
+function openNativeDatePicker(picker: HTMLInputElement | null) {
+  if (!picker) return;
+  if (typeof picker.showPicker === 'function') {
+    try {
+      picker.showPicker();
+      return;
+    } catch {
+      // Fall through to focus/click for browsers that block showPicker.
+    }
+  }
+  picker.focus();
+  picker.click();
 }
 
 function line1FromAddress(address: ClientProperty['address']): string | undefined {
@@ -113,6 +140,13 @@ function formFromClient(client: Partial<ClientSummary> & {
 const fieldClass =
   'min-h-11 w-full rounded-lg border border-gray-200 px-3 text-sm text-ink outline-none focus:border-brand-teal-500';
 
+const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_FORMAT_ERROR = 'Enter a valid email, or leave it blank.';
+
+function isValidOptionalEmail(value: string): boolean {
+  return value === '' || EMAIL_FORMAT_RE.test(value);
+}
+
 export function EditClientModal({
   clientId,
   initialClient,
@@ -131,17 +165,25 @@ export function EditClientModal({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [emailFieldError, setEmailFieldError] = useState<string | null>(null);
   const [clientType, setClientType] = useState<'INDIVIDUAL' | 'COMPANY'>(
     initialClient?.clientType ?? 'INDIVIDUAL',
   );
   const [referenceNumber, setReferenceNumber] = useState(initialClient?.referenceNumber ?? '');
   const [loaded, setLoaded] = useState<ClientSummary | null>(initialClient ?? null);
+  const [originalEmail, setOriginalEmail] = useState(
+    () => (initialClient?.email ?? '').trim(),
+  );
   const [properties, setProperties] = useState<PropertyDraft[]>([]);
   const [newPostcode, setNewPostcode] = useState('');
   const [newLine1, setNewLine1] = useState('');
   const [propertyMsg, setPropertyMsg] = useState<string | null>(null);
+  /** PRD-21 FR-4 — local FE store until /api/protection ships. */
+  const [protectionPolicies, setProtectionPolicies] = useState<ProtectionPolicyDraft[]>([]);
+  const dobPickerRef = useRef<HTMLInputElement>(null);
 
   const isCompany = clientType === 'COMPANY';
+  const dobPickerValue = toDateStorage(form.dateOfBirth) ?? '';
   const activeAdvisers = useMemo(
     () => advisers.filter((adviser) => adviser.isActive !== false),
     [advisers],
@@ -186,7 +228,10 @@ export function EditClientModal({
           _count: { cases: initialClient?._count.cases ?? data.cases?.length ?? 0, messages: data._count?.messages ?? 0 },
         };
         setLoaded(summary);
+        setOriginalEmail((data.email ?? '').trim());
         setForm(formFromClient({ ...data, ...summary }));
+        setEmailFieldError(null);
+        setProtectionPolicies(policiesForClient(clientId));
         try {
           const listed = await clientsApi.listProperties(token, clientId);
           const apiHomes = listed.data?.length ? listed.data : (data.properties ?? []);
@@ -206,8 +251,11 @@ export function EditClientModal({
         if (cancelled) return;
         if (initialClient) {
           setLoaded(initialClient);
+          setOriginalEmail((initialClient.email ?? '').trim());
           setForm(formFromClient(initialClient));
+          setEmailFieldError(null);
           setProperties(listClientProperties(clientId));
+          setProtectionPolicies(policiesForClient(clientId));
         } else {
           setError(formatApiError(err, { fallback: 'Could not load this client.' }));
         }
@@ -226,6 +274,22 @@ export function EditClientModal({
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((current) => ({ ...current, [key]: value }));
   }
+
+  function updateEmail(value: string) {
+    setForm((current) => ({ ...current, email: value }));
+    const trimmed = value.trim();
+    // Live format check so the invalid state matches the PRD-17 design guide
+    // (visible as soon as a non-empty bad value is entered, not only after Save).
+    if (!trimmed || isValidOptionalEmail(trimmed)) {
+      setEmailFieldError(null);
+    } else {
+      setEmailFieldError(EMAIL_FORMAT_ERROR);
+    }
+  }
+
+  const emailTrimmed = form.email.trim();
+  const clearingExistingEmail = Boolean(originalEmail) && emailTrimmed === '';
+  const showNoEmailStatusNote = emailTrimmed === '';
 
   async function addProperty() {
     const postcode = newPostcode.trim();
@@ -269,8 +333,9 @@ export function EditClientModal({
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
     const email = form.email.trim();
-    if (!email) {
-      setError('Email is required.');
+    if (!isValidOptionalEmail(email)) {
+      setEmailFieldError(EMAIL_FORMAT_ERROR);
+      setError(null);
       return;
     }
     if (isCompany && !form.companyName.trim()) {
@@ -288,15 +353,27 @@ export function EditClientModal({
       return;
     }
 
+    const dateOfBirthYmd = isCompany ? undefined : toDateStorage(form.dateOfBirth);
+    if (!isCompany && form.dateOfBirth.trim() && !dateOfBirthYmd) {
+      setError('Enter date of birth as dd-mm-yyyy, or leave it blank.');
+      return;
+    }
+
+    // FR-3: send email when non-empty, or "" when intentionally cleared.
+    // Omit when still blank so status-only saves work before BE accepts "".
     const payload: UpdateClientInput = {
-      email,
       phone: form.phone.trim() || undefined,
       status: form.status,
       assignedMemberId: form.assignedMemberId || null,
       insurerName: isCompany ? undefined : form.insurerName.trim(),
-      dateOfBirth: isCompany ? undefined : form.dateOfBirth || undefined,
+      dateOfBirth: dateOfBirthYmd,
       employmentStatus: isCompany ? undefined : form.employmentStatus,
     };
+    if (email) {
+      payload.email = email;
+    } else if (originalEmail) {
+      payload.email = '';
+    }
     if (income != null) payload.annualIncome = income;
     if (isCompany) {
       payload.companyName = form.companyName.trim();
@@ -308,6 +385,7 @@ export function EditClientModal({
 
     setSaving(true);
     setError(null);
+    setEmailFieldError(null);
     try {
       const token = await requireAuthToken(getToken);
       await clientsApi.update(token, clientId, payload);
@@ -330,7 +408,7 @@ export function EditClientModal({
         insurerName: isCompany ? loaded?.insurerName : form.insurerName.trim() || undefined,
         isVulnerable: loaded?.isVulnerable ?? false,
         phone: form.phone.trim() || undefined,
-        dateOfBirth: isCompany ? undefined : form.dateOfBirth || undefined,
+        dateOfBirth: dateOfBirthYmd,
         properties: properties.map((home) => ({
           id: home.id,
           postcode: home.postcode,
@@ -371,7 +449,7 @@ export function EditClientModal({
             </h2>
             <p className="mt-0.5 text-xs text-[#71717a]">
               {referenceNumber ? `${referenceNumber} · ` : ''}
-              Add missing details such as the assigned adviser.
+              Phone-only and referred clients do not need an email.
             </p>
           </div>
           <button
@@ -390,7 +468,11 @@ export function EditClientModal({
             <Loader2 className="h-6 w-6 animate-spin text-brand-teal-500" />
           </div>
         ) : (
-          <form onSubmit={(event) => void handleSave(event)} className="flex min-h-0 flex-1 flex-col">
+          <form
+            noValidate
+            onSubmit={(event) => void handleSave(event)}
+            className="flex min-h-0 flex-1 flex-col"
+          >
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
               {isCompany ? (
                 <>
@@ -432,15 +514,62 @@ export function EditClientModal({
                 </div>
               )}
 
-              <label className="block text-sm font-medium text-ink">
-                Email *
+              <div>
+                <label className="flex items-center gap-1.5 text-sm font-medium text-ink" htmlFor="edit-client-email">
+                  Email
+                  <span className="rounded-full bg-[#F4F4F5] px-1.5 py-px text-[11px] font-medium text-[#71717A]">
+                    optional
+                  </span>
+                </label>
                 <input
-                  type="email"
-                  className={`${fieldClass} mt-1`}
+                  id="edit-client-email"
+                  type="text"
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="Leave blank if client has no email"
+                  className={`${fieldClass} mt-1 ${emailFieldError ? 'border-red-500 bg-[#FFFDFD] shadow-[0_0_0_3px_rgba(220,38,38,0.12)]' : ''}`}
                   value={form.email}
-                  onChange={(event) => update('email', event.target.value)}
+                  onChange={(event) => updateEmail(event.target.value)}
+                  onBlur={() => {
+                    const trimmed = form.email.trim();
+                    if (trimmed && !isValidOptionalEmail(trimmed)) {
+                      setEmailFieldError(EMAIL_FORMAT_ERROR);
+                    }
+                  }}
+                  aria-invalid={emailFieldError ? true : undefined}
+                  aria-describedby={
+                    emailFieldError
+                      ? 'edit-client-email-error'
+                      : clearingExistingEmail
+                        ? 'edit-client-email-clear-notice'
+                        : 'edit-client-email-help'
+                  }
                 />
-              </label>
+                {emailFieldError ? (
+                  <p
+                    id="edit-client-email-error"
+                    role="alert"
+                    className="mt-1.5 flex items-center gap-1.5 text-[12.5px] font-medium text-[#B91C1C]"
+                  >
+                    <span aria-hidden="true">⚠</span>
+                    {emailFieldError}
+                  </p>
+                ) : (
+                  <p id="edit-client-email-help" className="mt-1.5 text-xs text-[#71717A]">
+                    Optional — leave blank if the client prefers phone-only contact.
+                  </p>
+                )}
+                {clearingExistingEmail ? (
+                  <p
+                    id="edit-client-email-clear-notice"
+                    className="mt-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-xs text-[#92400E]"
+                  >
+                    Clearing this email will save it as blank. Email-based actions (portal invite,
+                    surveys, document sends) will pause until an email is added. No welcome email
+                    will be sent.
+                  </p>
+                ) : null}
+              </div>
 
               <label className="block text-sm font-medium text-ink">
                 Phone
@@ -455,12 +584,36 @@ export function EditClientModal({
                 <>
                   <label className="block text-sm font-medium text-ink">
                     Date of birth
-                    <input
-                      type="date"
-                      className={`${fieldClass} mt-1`}
-                      value={form.dateOfBirth}
-                      onChange={(event) => update('dateOfBirth', event.target.value)}
-                    />
+                    <span className="relative mt-1 block">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="dd-mm-yyyy"
+                        autoComplete="bday"
+                        className={`${fieldClass} pr-10`}
+                        value={form.dateOfBirth}
+                        onChange={(event) => update('dateOfBirth', event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        aria-label="Choose date of birth"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-60 hover:bg-ink-08 hover:text-ink"
+                        onClick={() => openNativeDatePicker(dobPickerRef.current)}
+                      >
+                        <Calendar className="h-4 w-4" aria-hidden />
+                      </button>
+                      <input
+                        ref={dobPickerRef}
+                        type="date"
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        value={dobPickerValue}
+                        onChange={(event) =>
+                          update('dateOfBirth', isoToDmyDisplay(event.target.value) || '')
+                        }
+                        className="pointer-events-none absolute h-px w-px opacity-0"
+                      />
+                    </span>
                   </label>
                   <label className="block text-sm font-medium text-ink">
                     Employment
@@ -543,9 +696,12 @@ export function EditClientModal({
                 </select>
               </label>
 
-              <label className="block text-sm font-medium text-ink">
-                Status
+              <div>
+                <label className="block text-sm font-medium text-ink" htmlFor="edit-client-status">
+                  Status
+                </label>
                 <select
+                  id="edit-client-status"
                   className={`${fieldClass} mt-1`}
                   value={form.status}
                   onChange={(event) => update('status', event.target.value as ClientStatus)}
@@ -556,7 +712,13 @@ export function EditClientModal({
                     </option>
                   ))}
                 </select>
-              </label>
+                {showNoEmailStatusNote ? (
+                  <p className="mt-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-2 text-xs text-[#92400E]">
+                    <strong>No email on file:</strong> Status updates save normally without an
+                    email address. No email notification will be sent to this client.
+                  </p>
+                ) : null}
+              </div>
 
               <section className="rounded-xl border border-gray-100 bg-[#fafafa] p-3">
                 <h3 className="text-sm font-semibold text-ink">Properties</h3>
@@ -607,6 +769,38 @@ export function EditClientModal({
                   Add property
                 </button>
                 {propertyMsg ? <p className="mt-2 text-xs text-[#52525b]">{propertyMsg}</p> : null}
+              </section>
+
+              {/* PRD-21 FR-4 — Protection section (read from local FE store; add/edit on Protection tab) */}
+              <section className="rounded-xl border border-gray-100 bg-[#fafafa] p-3">
+                <h3 className="text-sm font-semibold text-ink">Protection</h3>
+                <p className="mt-0.5 text-xs text-[#71717a]">
+                  Policies for this client. Add or edit from the Protection tab — not inside case type.
+                </p>
+                {protectionPolicies.length === 0 ? (
+                  <p className="mt-2 text-xs text-[#a1a1aa]">No protection policies recorded yet.</p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {protectionPolicies.map((policy) => (
+                      <li
+                        key={policy.id}
+                        className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-ink"
+                      >
+                        <div className="font-semibold">{protectionTypeDisplay(policy)}</div>
+                        <div className="mt-0.5 text-xs text-[#52525b]">
+                          {policy.provider || 'No provider'}
+                          {' · '}
+                          {formatProtectionMoney(policy.coverAmount)}
+                          {' · '}
+                          {PROTECTION_STATUS_LABELS[policy.status]}
+                          {policy.monthlyPremium != null
+                            ? ` · ${formatProtectionMoney(policy.monthlyPremium, true)}/mo`
+                            : ''}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
 
               {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{error}</p> : null}

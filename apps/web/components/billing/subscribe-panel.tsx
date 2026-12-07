@@ -22,7 +22,7 @@ const SYNC_DELAY_MS = 2000;
 
 function formatDate(iso: string | null): string | null {
   if (!iso) return null;
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'numeric', year: 'numeric' });
 }
 
 function headline(reason: OrgAccessReason, trialEndsAt: string | null) {

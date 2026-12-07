@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { useAuth, useUser } from '@clerk/nextjs';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bell, Briefcase, Building2, Calculator as CalculatorIcon, FileText, Loader2, LogOut, Settings, ShieldCheck, TrendingUp, Upload, type LucideIcon } from 'lucide-react';
+import { Bell, Briefcase, Building2, Calculator as CalculatorIcon, FileText, Loader2, LogOut, Settings, Shield, ShieldCheck, TrendingUp, Upload, type LucideIcon } from 'lucide-react';
 import MortgageCalculators from '@/components/marketing/demo-calculator/MortgageCalculators';
 import {
   IntegrationsSettingsPanel,
@@ -92,6 +92,14 @@ import {
   writeCaseOpsDraft,
   type CaseOpsDraft,
 } from '@/lib/cases/overview-ops';
+import {
+  computeRateDelta,
+  formatGbp,
+  formatRatePct,
+  readExistingProduct,
+  writeExistingProduct,
+  type ExistingProductDraft,
+} from '@/lib/cases/product-transfer-demo';
 import {
   addInfoRequest,
   clearStale,
@@ -318,12 +326,13 @@ function IframeUploadModal({
 const LIVE_CLIENTS_QUERY_DEMO = { page: 1, perPage: 100 } as const;
 const LIVE_CASES_QUERY_DEMO = { page: 1, perPage: 100 } as const;
 
-type DemoTab = 'overview' | 'clients' | 'cases' | 'messages' | 'ai' | 'compliance' | 'intelligence' | 'calculator' | 'settings';
+type DemoTab = 'overview' | 'clients' | 'cases' | 'protection' | 'messages' | 'ai' | 'compliance' | 'intelligence' | 'calculator' | 'settings';
 
 const DEMO_TABS: readonly DemoTab[] = [
   'overview',
   'clients',
   'cases',
+  'protection',
   'messages',
   'ai',
   'compliance',
@@ -381,6 +390,7 @@ const navItems: NavItem[] = [
   { id: 'overview', label: 'Overview', iconUrl: '/assets/dashboard_customize.svg' },
   { id: 'clients', label: 'Clients', iconUrl: '/assets/people.svg' },
   { id: 'cases', label: 'Cases', iconUrl: '/assets/cases.svg' },
+  { id: 'protection', label: 'Protection', icon: Shield, badge: 'NEW' },
   { id: 'messages', label: 'Messages', iconUrl: '/assets/chat.svg' },
   { id: 'ai', label: 'Reports', iconUrl: '/assets/smart_toy.svg' },
   { id: 'intelligence', label: 'Mortgage Intel', icon: TrendingUp, badge: 'NEW' },
@@ -482,7 +492,11 @@ function formatNotifRelativeTime(isoDate: string): string {
   if (hours < 24) return `${hours}h ago`;
   if (days === 1) return 'Yesterday';
   if (days < 7) return `${days}d ago`;
-  return new Date(isoDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+  return new Date(isoDate).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'numeric',
+    year: 'numeric',
+  });
 }
 
 type LiveDemoPageProps = {
@@ -540,6 +554,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   const [frameHeight, setFrameHeight] = useState<number>(1200);
   const [iframeLoaded, setIframeLoaded] = useState(false);
   const [factFindOpen, setFactFindOpen] = useState(false);
+  /** Protection drawer (and similar) — lock iframe to visible viewport so fixed drawers aren't clipped by the parent sidebar/scroll shell. */
+  const [protectionDrawerOpen, setProtectionDrawerOpen] = useState(false);
+  const iframeViewportLocked = factFindOpen || protectionDrawerOpen;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const factFindLenderSelectRef = useRef<ReturnType<typeof mountLenderSelect> | null>(null);
   const overviewLenderSelectRef = useRef<ReturnType<typeof mountLenderSelect> | null>(null);
@@ -1033,6 +1050,11 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       : source.filter((a) => a.email.toLowerCase() === clerkEmail);
     const self = scoped[0];
     const selfMemberId = self?.memberId ?? self?.id ?? '';
+    const orgRole = bootstrapData?.data.org?.role;
+    // PRD-18 FR-6: VIEWER sees milestone dates read-only; others who can open the case may edit.
+    const canEditCases = orgRole !== 'VIEWER';
+    // PRD-22 FR-6: hide fees chip / pinned Commission / Fees Pipeline for VIEWER (no grey placeholder).
+    const canViewFees = orgRole !== 'VIEWER';
     iframeWindow.postMessage(
       {
         type: 'ko:advisers-sync',
@@ -1045,6 +1067,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         lockToSelf: !isAdmin,
         isAdmin,
         selfMemberId,
+        orgRole: orgRole ?? null,
+        canEditCases,
+        canViewFees,
       },
       window.location.origin,
     );
@@ -1055,7 +1080,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       importBtn.hidden = !isAdmin;
       importBtn.classList.toggle('hidden', !isAdmin);
     }
-  }, [clerkEmail, isAdmin]);
+  }, [clerkEmail, isAdmin, bootstrapData?.data.org?.role]);
 
   const syncLiveDataToIframe = useCallback(() => {
     postClientsSync();
@@ -1369,7 +1394,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       if (isMockDemo) params.set('userName', 'Alex');
     }
     // Bust CDN/browser cache of the static prototype after UI-only HTML changes.
-    params.set('v', 'cases-table-pager-1');
+    params.set('v', 'prd24-rate-end-4');
     return `/live-demo-prototype-v2a.html?${params}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- personal src intentionally ignores activeTab
   }, [isPersonalDashboard ? 'overview' : activeTab, overviewReady, isPersonalDashboard, isMockDemo]);
@@ -1406,7 +1431,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   useEffect(() => {
     if (showEmbeddedPanel || !iframeLoaded) return;
 
-    const sizeFactFindFrame = () => {
+    const sizeViewportLockedFrame = () => {
       const iframe = iframeRef.current;
       if (!iframe) return;
       window.scrollTo(0, 0);
@@ -1418,8 +1443,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     const syncHeight = () => {
       const iframe = iframeRef.current;
       if (!iframe) return;
-      if (factFindOpen) {
-        sizeFactFindFrame();
+      if (iframeViewportLocked) {
+        sizeViewportLockedFrame();
         return;
       }
       try {
@@ -1441,10 +1466,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       window.clearInterval(timer);
       window.removeEventListener('resize', syncHeight);
     };
-  }, [activeTab, iframeLoaded, showEmbeddedPanel, factFindOpen]);
+  }, [activeTab, iframeLoaded, showEmbeddedPanel, iframeViewportLocked]);
 
   useEffect(() => {
-    if (!factFindOpen) return;
+    if (!iframeViewportLocked) return;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     const prevBodyOverflow = document.body.style.overflow;
     document.documentElement.style.overflow = 'hidden';
@@ -1454,7 +1479,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       document.documentElement.style.overflow = prevHtmlOverflow;
       document.body.style.overflow = prevBodyOverflow;
     };
-  }, [factFindOpen]);
+  }, [iframeViewportLocked]);
 
   // Personal dashboard: always greet the signed-in user (not mock Alex).
   useEffect(() => {
@@ -1694,6 +1719,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         path?: string;
         tab?: string;
         asOf?: string;
+        field?: string;
+        value?: unknown;
         payload?: CreateClientInput | CreateCaseInput | Record<string, unknown>;
         file?: {
           name: string;
@@ -1739,6 +1766,22 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         factFindLenderSelectRef.current?.destroy();
         factFindLenderSelectRef.current = null;
         setFactFindOpen(false);
+        return;
+      }
+
+      if (data?.type === 'ko:protection-drawer-open') {
+        setProtectionDrawerOpen(true);
+        window.scrollTo(0, 0);
+        const iframeEl = iframeRef.current;
+        if (iframeEl) {
+          const top = Math.max(0, Math.round(iframeEl.getBoundingClientRect().top));
+          setFrameHeight(Math.max(window.innerHeight - top, 480));
+        }
+        return;
+      }
+
+      if (data?.type === 'ko:protection-drawer-close') {
+        setProtectionDrawerOpen(false);
         return;
       }
 
@@ -2230,7 +2273,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             postcode?: string;
             addressLine1?: string;
             applicantMode?: 'single' | 'joint';
+            existingProduct?: ExistingProductDraft | null;
           };
+          // Only pass CreateCaseSchema fields — existingProduct is FE-persisted until BE BR-1.
           const result = await createCase({
             clientId: extra.clientId,
             type: extra.type,
@@ -2240,6 +2285,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             ...(extra.postcode ? { postcode: extra.postcode } : {}),
           });
           const created = result.data;
+          if (extra.type === 'PRODUCT_TRANSFER' && extra.existingProduct?.lender) {
+            writeExistingProduct(created.id, extra.existingProduct);
+          }
           if (extra.postcode || extra.applicantMode) {
             if (extra.postcode) {
               upsertCaseProperty({
@@ -2355,6 +2403,67 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           replyAml({ success: true });
         } catch (err) {
           replyAml({ success: false, error: formatApiError(err, { fallback: 'Could not save the identity check.' }) });
+        }
+        return;
+      }
+
+      // PRD-18: Application / Offer milestone date inputs → PATCH /api/cases/[id]
+      if (data?.type === 'ko:save-case-dates' && data.caseId && typeof data.field === 'string') {
+        const allowedFields = [
+          'aipAt',
+          'submittedAt',
+          'offerIssuedAt',
+          'offerExpiresAt',
+          'initialRateEndsAt',
+        ] as const;
+        type DateField = (typeof allowedFields)[number];
+        const field = data.field as DateField;
+        const replyDates = (body: Record<string, unknown>) => {
+          iframeWindow.postMessage(
+            {
+              type: 'ko:save-case-dates-result',
+              requestId: data.requestId,
+              caseId: data.caseId,
+              field,
+              ...body,
+            },
+            window.location.origin,
+          );
+        };
+        if (!allowedFields.includes(field)) {
+          replyDates({ success: false, error: 'Unknown date field.' });
+          return;
+        }
+        if (bootstrapData?.data.org?.role === 'VIEWER') {
+          replyDates({ success: false, error: 'Viewers cannot edit case dates.' });
+          return;
+        }
+        try {
+          const token = await getCachedSessionToken(getToken);
+          if (!token) throw new Error('Not authenticated');
+          const raw = data.value == null ? '' : String(data.value);
+          const iso = raw.trim() ? dateInputToIso(raw.trim()) : null;
+          const updated = await casesApi.update(token, String(data.caseId), {
+            [field]: iso,
+          });
+          const draft = readCaseOpsDraft(String(data.caseId));
+          draft[field] = isoToDateInput(updated.data[field]) || (iso ? raw.trim().slice(0, 10) : '');
+          writeCaseOpsDraft(String(data.caseId), draft);
+          applyUpdatedCaseToCache(queryClient, updated.data);
+          pushOpenCaseDetail(updated.data);
+          void queryClient.invalidateQueries({ queryKey: dashboardBootstrapQueryKey });
+          const idoc = iframeRef.current?.contentDocument;
+          if (idoc) paintRadarCards(idoc);
+          replyDates({
+            success: true,
+            value: draft[field] || null,
+            case: updated.data,
+          });
+        } catch (err) {
+          replyDates({
+            success: false,
+            error: formatApiError(err, { fallback: 'Could not save that date.' }),
+          });
         }
         return;
       }
@@ -2729,7 +2838,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
 
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [isDashboard, isClerkUser, isAdmin, createClient, createCase, inviteToPortal, getToken, syncLiveDataToIframe, postClientsSync, postCasesSync, postAdvisersSync, queryClient, router, selectTab, openIntelligence, writeTabHref, pathname, searchParams]);
+  }, [isDashboard, isClerkUser, isAdmin, createClient, createCase, inviteToPortal, getToken, syncLiveDataToIframe, postClientsSync, postCasesSync, postAdvisersSync, queryClient, router, selectTab, openIntelligence, writeTabHref, pathname, searchParams, bootstrapData?.data.org?.role]);
 
   // ── Directly update the iframe's documents table ────────────────────────────
   // Works because the iframe is same-origin, so the parent can touch its DOM.
@@ -3063,7 +3172,11 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     if (weeks === 1)  return '1 week ago';
     if (weeks < 5)    return `${weeks} weeks ago`;
     // Fall back to absolute for older entries
-    return new Date(isoDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+    return new Date(isoDate).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+    });
   }
 
   function renderTimelineTrack(idoc: Document, entries: TimelineEntry[]) {
@@ -3245,7 +3358,11 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       let lastDate = '';
       feed.innerHTML = groupMessagesForDisplay(merged).map((group) => {
         const d = new Date(group.createdAt);
-        const dateLabel = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+        const dateLabel = d.toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'numeric',
+          year: 'numeric',
+        });
         const timeLabel = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
         const dateSep = dateLabel !== lastDate ? `<div class="cd-msg-date">${dateLabel}</div>` : '';
         lastDate = dateLabel;
@@ -3820,8 +3937,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       dashboardBootstrapQueryKey,
     );
     const setVal = (kind: string, n: number) => {
-      const el = idoc.querySelector(`[data-ko-radar-val="${kind}"]`);
-      if (el) el.textContent = String(n);
+      idoc.querySelectorAll(`[data-ko-radar-val="${kind}"]`).forEach((el) => {
+        el.textContent = String(n);
+      });
     };
     setVal('offers14', bootstrap?.data.offersEnding14d ?? offers.length);
     setVal('rates90', bootstrap?.data.ratesEnding90d ?? rates.length);
@@ -3829,10 +3947,43 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       __koRadarOffers?: string[];
       __koRadarRates?: string[];
       koApplyRadarFilter?: (caseIds: string[], kind: string) => void;
+      renderClientRatesRadar?: () => void;
     };
     if (iwin) {
       iwin.__koRadarOffers = offers;
       iwin.__koRadarRates = rates;
+      // PRD-24 dual radar (client book + pipeline) — rates90 still PRD-18 case dates.
+      try {
+        iwin.renderClientRatesRadar?.();
+      } catch {
+        // Prototype may still be loading the PRD-24 script.
+      }
+    }
+    const pill = idoc.querySelector<HTMLElement>('[data-ko-pipeline-rate-pill]');
+    if (pill) {
+      const firstId = rates[0];
+      const first = firstId ? casesDataRef.current.find((c) => c.id === firstId) : undefined;
+      if (first) {
+        const rawName = String(
+          (first.client ? formatClientName(first.client) : '') || first.referenceNumber || firstId,
+        );
+        const short = rawName.replace(/^([A-Za-z]).*\s+([A-Za-z].*)$/, '$1. $2');
+        const iso = String(first.initialRateEndsAt || '').slice(0, 10);
+        let when = '';
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+          const [y, m, d] = iso.split('-').map(Number);
+          when = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {
+            day: '2-digit',
+            month: 'short',
+            timeZone: 'UTC',
+          });
+        }
+        pill.hidden = false;
+        pill.textContent = when ? `${short} · ${when}` : short;
+      } else {
+        pill.hidden = true;
+        pill.textContent = '';
+      }
     }
     idoc.querySelectorAll<HTMLElement>('[data-ko-radar]').forEach((btn) => {
       btn.onclick = () => {
@@ -4470,13 +4621,17 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
 
     const viewingResearch =
       idoc.querySelector('[data-ko-stage-screen]')?.getAttribute('data-view') === 'research';
+    const ptResearchProducts = idoc.querySelector<HTMLElement>(
+      '[data-ko-pt-research-acc] [data-ko-stage-products]',
+    );
     const stageProducts = idoc.querySelector<HTMLElement>('[data-ko-stage-products]');
-    // Record products during Fact-Find / Research so RESEARCH → DIP can pass checklist.
-    // Viewing Research mounts the same editor on that stage screen and does not advance the case.
-    if (viewingResearch && stageProducts) {
+    // PRD-25: PT case screen always has Research — Product Transfer accordion with the editor.
+    // Non-PT: Viewing Research mounts the editor on that stage screen and does not advance the case.
+    const researchHost = ptResearchProducts || (viewingResearch ? stageProducts : null);
+    if (researchHost) {
       if (overviewHost) overviewHost.hidden = true;
       if (productsAcc) productsAcc.hidden = true;
-      void mountResearchProductsPanel(stageProducts, caseId, 'RESEARCH').then(() => {
+      void mountResearchProductsPanel(researchHost, caseId, 'RESEARCH').then(() => {
         appendAdvanceControls(mountTarget, caseId, apiStage, next);
         wireComplianceRequestButtons(idoc, caseId);
       });
@@ -4687,7 +4842,13 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         const notes = caseRes.data.adviserNotes ?? '';
         const hasNotes = notes.trim().length > 0 || (caseRes.data.notes?.length ?? 0) > 0;
         const selectedCount = products.filter((p) => p.isSelected).length;
-        const ready = products.length >= 3 && selectedCount >= 1;
+        const isPt =
+          caseRes.data.type === 'PRODUCT_TRANSFER' ||
+          mountTarget.getAttribute('data-ko-pt-research') === '1';
+        const existingProduct = readExistingProduct(caseId);
+        const ready = isPt
+          ? products.length >= 1 && selectedCount >= 1
+          : products.length >= 3 && selectedCount >= 1;
 
         caseDetailRef.current[caseId] = {
           ...caseDetailRef.current[caseId],
@@ -4707,20 +4868,35 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           mountTarget.closest('.cd-comp-card')?.querySelector('.cd-comp-checklist') ??
           mountTarget.querySelector('.cd-comp-checklist');
         if (checklist && (apiStage === 'FACT_FIND' || apiStage === 'RESEARCH')) {
-          const items = [
-            {
-              ok: products.length >= 3,
-              label: `At least 3 products recorded (${products.length}/3)`,
-            },
-            {
-              ok: selectedCount >= 1,
-              label: 'Recommended product selected',
-            },
-            {
-              ok: hasNotes,
-              label: 'Adviser recommendation notes written',
-            },
-          ];
+          const items = isPt
+            ? [
+                {
+                  ok: Boolean(existingProduct?.lender && existingProduct?.rateEndsAt),
+                  label: 'Existing product recorded',
+                },
+                {
+                  ok: selectedCount >= 1,
+                  label: 'Offer from lender recorded and recommended (1 product)',
+                },
+                {
+                  ok: hasNotes,
+                  label: 'Adviser recommendation notes written',
+                },
+              ]
+            : [
+                {
+                  ok: products.length >= 3,
+                  label: `At least 3 products recorded (${products.length}/3)`,
+                },
+                {
+                  ok: selectedCount >= 1,
+                  label: 'Recommended product selected',
+                },
+                {
+                  ok: hasNotes,
+                  label: 'Adviser recommendation notes written',
+                },
+              ];
           checklist.innerHTML = items
             .map(
               (item) =>
@@ -4731,6 +4907,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         paintOutstandingRequests(panel.ownerDocument, caseId);
         wireComplianceRequestButtons(panel.ownerDocument, caseId);
 
+        const selectedProduct = products.find((p) => p.isSelected) ?? products[0];
         const rows =
           products.length === 0
             ? `<p style="margin:0 0 12px;font-size:13px;color:#a1a1aa">No products recorded yet. Add at least 3 before advancing past Research.</p>`
@@ -4738,7 +4915,155 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                 .map((p) => renderProductRow(p, esc))
                 .join('')}</div>`;
 
-        panel.innerHTML = `
+        const lockedLender = existingProduct?.lender || mountTarget.getAttribute('data-ko-pt-lender') || '';
+        const money = (n: number) =>
+          n.toLocaleString('en-GB', { style: 'currency', currency: 'GBP', maximumFractionDigits: 0 });
+        const ptTermYears =
+          existingProduct?.remainingTermYears || caseRes.data.termYears || 25;
+        const ptDealYearsDefault = selectedProduct?.initialTermMonths
+          ? Math.max(1, Math.round(selectedProduct.initialTermMonths / 12))
+          : 2;
+        const ptRateDefault =
+          selectedProduct?.rate != null ? String(selectedProduct.rate) : '';
+        const ptFeeDefault =
+          selectedProduct?.fee != null ? String(selectedProduct.fee) : '';
+        const ptNameDefault = selectedProduct?.productName || '';
+        const ptCanDelta =
+          Boolean(existingProduct) &&
+          existingProduct?.currentRate != null &&
+          existingProduct?.outstandingBalance != null;
+        const ptSeedFee = ptFeeDefault ? Number(ptFeeDefault) : 0;
+        const ptSeedDelta =
+          ptCanDelta && existingProduct && ptRateDefault
+            ? computeRateDelta({
+                balance: Number(existingProduct.outstandingBalance),
+                currentRatePct: Number(existingProduct.currentRate),
+                offeredRatePct: Number(ptRateDefault),
+                termYears: Number(ptTermYears),
+                dealYears: ptDealYearsDefault,
+                productFee: ptSeedFee,
+              })
+            : null;
+
+        const renderPtDeltaCard = (
+          delta: ReturnType<typeof computeRateDelta> | null,
+          dealYears: number,
+          fee: number,
+        ) => {
+          if (!delta || !existingProduct || existingProduct.currentRate == null) {
+            return `<div class="cd-pt-delta" data-ko-pt-delta>
+              <div class="cd-pt-delta-kicker">Rate comparison · Monthly saving</div>
+              <div class="cd-pt-delta-hero"><span class="cd-pt-delta-big">Enter an offered rate</span></div>
+              <div class="cd-pt-delta-foot">Auto-selected AI template: <strong>Product Transfer</strong> (populates <em>Existing Product Summary</em> &amp; <em>Rate Comparison</em>).</div>
+            </div>`;
+          }
+          const higher = !delta.isSaving;
+          const monthlyLabel = higher
+            ? `+${money(Math.abs(delta.monthlyDelta))} / mo`
+            : `${formatGbp(delta.monthlyDelta)} / mo`;
+          const annualLabel = higher
+            ? `+${money(Math.abs(delta.annualDelta))} / yr`
+            : formatGbp(delta.annualDelta) + ' / yr';
+          const netLabel = higher
+            ? `+${money(Math.abs(delta.netOverDeal))}`
+            : formatGbp(delta.netOverDeal);
+          return `<div class="cd-pt-delta${higher ? ' is-higher' : ''}" data-ko-pt-delta>
+            <div>
+              <div class="cd-pt-delta-kicker">Rate comparison · Monthly ${higher ? 'change' : 'saving'}</div>
+              <div class="cd-pt-delta-hero">
+                <span class="cd-pt-delta-big" data-ko-pt-delta-big>${esc(monthlyLabel)}</span>
+                <span class="cd-pt-delta-badge" data-ko-pt-delta-badge>${esc(
+                  (delta.rateDeltaPct <= 0 ? '↓ ' : '↑ +') +
+                    Math.abs(delta.rateDeltaPct).toFixed(2) +
+                    '%',
+                )}</span>
+              </div>
+            </div>
+            <div class="cd-pt-delta-table">
+              <div>
+                <div class="cd-pt-delta-col-label">Current deal</div>
+                <div class="cd-pt-delta-rate">${esc(formatRatePct(Number(existingProduct.currentRate)))}</div>
+                <div class="cd-pt-delta-pay">${esc(money(delta.oldMonthly) + ' / mo')}</div>
+              </div>
+              <div class="cd-pt-delta-arrow" aria-hidden="true">→</div>
+              <div>
+                <div class="cd-pt-delta-col-label">Offered transfer</div>
+                <div class="cd-pt-delta-rate" data-ko-pt-delta-new-rate>${esc(formatRatePct(Number(existingProduct.currentRate) + delta.rateDeltaPct))}</div>
+                <div class="cd-pt-delta-pay" data-ko-pt-delta-new-pay>${esc(money(delta.newMonthly) + ' / mo')}</div>
+              </div>
+            </div>
+            <div class="cd-pt-delta-totals">
+              <div class="cd-pt-delta-total-cell">
+                <div class="cd-pt-delta-total-label">Annual impact</div>
+                <div class="cd-pt-delta-total-val" data-ko-pt-delta-annual>${esc(annualLabel)}</div>
+              </div>
+              <div class="cd-pt-delta-total-cell">
+                <div class="cd-pt-delta-total-label">Net over ${dealYears} yrs${fee ? ` (incl. ${money(fee)} fee)` : ''}</div>
+                <div class="cd-pt-delta-total-val" data-ko-pt-delta-net>${esc(netLabel)}</div>
+              </div>
+            </div>
+            <div class="cd-pt-delta-foot">Auto-selected AI template: <strong>Product Transfer</strong> (populates <em>Existing Product Summary</em> &amp; <em>Rate Comparison</em>).</div>
+          </div>`;
+        };
+
+        panel.innerHTML = isPt
+          ? `
+          <div class="cd-pt-compare">
+            <div class="cd-pt-offer-box">
+              <div class="cd-pt-offer-head">
+                <strong>Offered Transfer Product${selectedCount >= 1 ? ' (Recommended)' : ''}</strong>
+                ${selectedCount >= 1 ? '<span class="cd-pt-rec-badge">✓ Recommended</span>' : ''}
+              </div>
+              <div class="cd-pt-field">
+                <label>Lender (pre-fixed)</label>
+                <div class="cd-pt-locked-lender">
+                  <span>${esc(lockedLender || '—')}</span>
+                  <span class="cd-pt-lock-chip">🔒 Same lender</span>
+                </div>
+                <input data-ko-prod="lender" type="hidden" value="${esc(lockedLender)}" />
+              </div>
+              <div class="cd-pt-field">
+                <label for="ko-pt-prod-name">Offered product name</label>
+                <input id="ko-pt-prod-name" data-ko-prod="product" type="text" value="${esc(ptNameDefault)}" placeholder="e.g. 2 Yr Fixed Switcher 60% LTV" />
+              </div>
+              <div class="cd-pt-row-2">
+                <div class="cd-pt-field">
+                  <label for="ko-pt-rate">Offered rate (%)</label>
+                  <input id="ko-pt-rate" data-ko-prod="rate" type="number" step="0.01" inputmode="decimal" value="${esc(ptRateDefault)}" placeholder="4.14" />
+                </div>
+                <div class="cd-pt-field">
+                  <label for="ko-pt-fee">Product fee (£)</label>
+                  <input id="ko-pt-fee" data-ko-prod="fee" type="number" step="1" inputmode="numeric" value="${esc(ptFeeDefault)}" placeholder="999" />
+                </div>
+              </div>
+              <div class="cd-pt-row-2">
+                <div class="cd-pt-field">
+                  <label for="ko-pt-deal-years">Initial period (years)</label>
+                  <select id="ko-pt-deal-years" data-ko-prod="dealYears">
+                    <option value="2"${ptDealYearsDefault === 2 ? ' selected' : ''}>2 years</option>
+                    <option value="3"${ptDealYearsDefault === 3 ? ' selected' : ''}>3 years</option>
+                    <option value="5"${ptDealYearsDefault === 5 ? ' selected' : ''}>5 years</option>
+                  </select>
+                  <input data-ko-prod="termMonths" type="hidden" value="${esc(String(ptDealYearsDefault * 12))}" />
+                </div>
+                <div class="cd-pt-field">
+                  <label for="ko-pt-term-years">Term (years)</label>
+                  <input id="ko-pt-term-years" data-ko-prod="termYears" type="number" min="1" max="40" value="${esc(String(ptTermYears))}" />
+                </div>
+              </div>
+              <input data-ko-prod="selected" type="checkbox" checked hidden />
+              <button type="button" class="cd-pt-save" data-ko-prod-add>Save recommended offer</button>
+              ${
+                selectedProduct
+                  ? `<button type="button" data-ko-prod-delete="${esc(selectedProduct.id)}" style="min-height:40px;border:1px solid #E4E4E7;border-radius:10px;background:#fff;color:#B91C1C;font-size:13px;font-weight:600;cursor:pointer">Remove saved offer</button>`
+                  : ''
+              }
+              <p data-ko-prod-status style="margin:0;font-size:12px;color:#71717a;min-height:16px"></p>
+            </div>
+            ${renderPtDeltaCard(ptSeedDelta, ptDealYearsDefault, ptSeedFee)}
+          </div>
+        `
+          : `
           <h3 style="margin:0 0 6px;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;color:#18181b">Products considered</h3>
           <p style="margin:0 0 14px;font-size:12px;color:#71717a;line-height:1.45">
             Record market research options here${apiStage === 'FACT_FIND' ? ' before advancing to Research' : ''}.
@@ -4804,6 +5129,61 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           statusEl.textContent = text;
           statusEl.style.color = color;
         };
+
+        // PRD-25: keep accordion checklist + Ready badge in sync after product save.
+        if (isPt) {
+          const acc = panel.closest('[data-ko-pt-research-acc]') ||
+            panel.ownerDocument.querySelector('[data-ko-pt-research-acc]');
+          if (acc) {
+            const boxes = acc.querySelectorAll('.cd-pt-check-box');
+            const existingOk = Boolean(existingProduct?.lender && existingProduct?.rateEndsAt);
+            const offerOk = selectedCount >= 1;
+            boxes.forEach((box, idx) => {
+              const ok = idx === 0 ? existingOk : offerOk;
+              box.classList.toggle('is-done', ok);
+              box.textContent = ok ? '✓' : '';
+            });
+            const badge = acc.querySelector('.cd-pt-research-badge');
+            if (badge) {
+              badge.textContent = existingOk && offerOk ? 'Ready to advance' : 'In progress';
+              (badge as HTMLElement).style.background = existingOk && offerOk ? '#F0FDF4' : '#FAFAFA';
+              (badge as HTMLElement).style.borderColor = existingOk && offerOk ? '#BBF7D0' : '#E4E4E7';
+              (badge as HTMLElement).style.color = existingOk && offerOk ? '#166534' : '#52525B';
+            }
+          }
+
+          const paintLiveDelta = () => {
+            if (!existingProduct || existingProduct.currentRate == null || existingProduct.outstandingBalance == null) {
+              return;
+            }
+            const rateEl = panel.querySelector<HTMLInputElement>('[data-ko-prod="rate"]');
+            const feeEl = panel.querySelector<HTMLInputElement>('[data-ko-prod="fee"]');
+            const dealEl = panel.querySelector<HTMLSelectElement>('[data-ko-prod="dealYears"]');
+            const termEl = panel.querySelector<HTMLInputElement>('[data-ko-prod="termYears"]');
+            const termMonthsEl = panel.querySelector<HTMLInputElement>('[data-ko-prod="termMonths"]');
+            const offeredRate = Number(rateEl?.value || existingProduct.currentRate);
+            const fee = Number(feeEl?.value || 0);
+            const dealYears = Number(dealEl?.value || 2);
+            const termYears = Number(termEl?.value || ptTermYears);
+            if (termMonthsEl) termMonthsEl.value = String(dealYears * 12);
+            if (!Number.isFinite(offeredRate)) return;
+            const delta = computeRateDelta({
+              balance: Number(existingProduct.outstandingBalance),
+              currentRatePct: Number(existingProduct.currentRate),
+              offeredRatePct: offeredRate,
+              termYears,
+              dealYears,
+              productFee: fee,
+            });
+            const host = panel.querySelector('[data-ko-pt-delta]');
+            if (!host) return;
+            host.outerHTML = renderPtDeltaCard(delta, dealYears, fee);
+          };
+          panel.querySelectorAll('[data-ko-prod="rate"], [data-ko-prod="fee"], [data-ko-prod="dealYears"], [data-ko-prod="termYears"]').forEach((el) => {
+            el.addEventListener('input', paintLiveDelta);
+            el.addEventListener('change', paintLiveDelta);
+          });
+        }
 
         panel.querySelectorAll<HTMLButtonElement>('[data-ko-prod-select]').forEach((btn) => {
           btn.addEventListener('click', async () => {
@@ -4881,19 +5261,24 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           const rateRaw = panel.querySelector<HTMLInputElement>('[data-ko-prod="rate"]')?.value ?? '';
           const feeRaw = panel.querySelector<HTMLInputElement>('[data-ko-prod="fee"]')?.value ?? '';
           const productType = panel.querySelector<HTMLInputElement>('[data-ko-prod="productType"]')?.value.trim();
-          const termMonthsRaw = panel.querySelector<HTMLInputElement>('[data-ko-prod="termMonths"]')?.value.trim();
+          const dealYearsRaw = panel.querySelector<HTMLSelectElement>('[data-ko-prod="dealYears"]')?.value;
+          const termMonthsFromDeal = dealYearsRaw ? String(Number(dealYearsRaw) * 12) : '';
+          const termMonthsRaw =
+            termMonthsFromDeal ||
+            panel.querySelector<HTMLInputElement>('[data-ko-prod="termMonths"]')?.value.trim() ||
+            '';
           const ercSummary = panel.querySelector<HTMLInputElement>('[data-ko-prod="erc"]')?.value.trim();
           const isSelected =
             panel.querySelector<HTMLInputElement>('[data-ko-prod="selected"]')?.checked ?? false;
           if (!lender || !productName) {
-            setStatus('Lender and product name are required.', '#DC2626');
+            setStatus(isPt ? 'Offered product name is required.' : 'Lender and product name are required.', '#DC2626');
             return;
           }
-          setStatus('Saving product…', '#f59e0b');
+          setStatus(isPt ? 'Saving recommended offer…' : 'Saving product…', '#f59e0b');
           try {
             const t = await getCachedSessionToken(() => getTokenRef.current());
             if (!t) throw new Error('Not authenticated');
-            const created = await casesApi.createProduct(t, caseId, {
+            const payload = {
               lenderName: lender,
               productName,
               rate: rateRaw ? Number(rateRaw) : undefined,
@@ -4904,13 +5289,27 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               ...(productType ? { productType } : {}),
               ...(termMonthsRaw ? { initialTermMonths: Number(termMonthsRaw) } : {}),
               ...(ercSummary ? { ercSummary } : {}),
-            });
-            writeProductExtras(created.data.id, {
-              productType,
-              initialTermMonths: termMonthsRaw,
-              ercSummary,
-            });
-            if (isSelected) {
+            };
+            // PT is a single recommended offer — update in place when one already exists.
+            if (isPt && selectedProduct?.id) {
+              await casesApi.updateProduct(t, caseId, selectedProduct.id, {
+                ...payload,
+                isSelected: true,
+              });
+              writeProductExtras(selectedProduct.id, {
+                productType,
+                initialTermMonths: termMonthsRaw,
+                ercSummary,
+              });
+            } else {
+              const created = await casesApi.createProduct(t, caseId, payload);
+              writeProductExtras(created.data.id, {
+                productType,
+                initialTermMonths: termMonthsRaw,
+                ercSummary,
+              });
+            }
+            if (isSelected || isPt) {
               markRecommendationSnapshot(caseId, {
                 loanAmount: caseRes.data.loanAmount,
                 propertyValue: caseRes.data.propertyValue,
@@ -4921,7 +5320,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             }
             await refresh();
           } catch (err) {
-            setStatus(formatApiError(err, { fallback: 'Could not add product.' }), '#DC2626');
+            setStatus(formatApiError(err, { fallback: isPt ? 'Could not save offer.' : 'Could not add product.' }), '#DC2626');
           }
         });
       } catch (err) {
@@ -5242,7 +5641,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   return (
     <div
       className={`flex w-full flex-col bg-brand-bg lg:flex-row ${
-        factFindOpen ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-dvh'
+        iframeViewportLocked ? 'h-dvh max-h-dvh overflow-hidden' : 'min-h-dvh'
       }`}
     >
       {importClientsOpen && isAdmin && (
@@ -5505,10 +5904,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           </div>
         </aside>
 
-        <section className={`min-w-0 flex-1 ${factFindOpen ? 'min-h-0 overflow-hidden' : ''}`}>
+        <section className={`min-w-0 flex-1 ${iframeViewportLocked ? 'min-h-0 overflow-hidden' : ''}`}>
           <div
             className={`mx-auto w-full max-w-7xl px-0 pt-0 lg:px-6 lg:pt-6 ${
-              factFindOpen ? 'pb-0 lg:pb-0 h-full min-h-0' : 'pb-24 lg:pb-10'
+              iframeViewportLocked ? 'pb-0 lg:pb-0 h-full min-h-0' : 'pb-24 lg:pb-10'
             }`}
           >
           {/* Notification bell + profile header row */}
@@ -5741,7 +6140,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                   src={iframeSrc}
                   title="KO Platform Live Demo Prototype"
                   className={`block w-full border-0 transition-opacity duration-150 ${iframeVisible ? 'opacity-100' : 'opacity-0'} ${
-                    factFindOpen ? 'rounded-none lg:rounded-xl' : ''
+                    iframeViewportLocked ? 'rounded-none lg:rounded-xl' : ''
                   }`}
                   style={{ height: `${frameHeight}px` }}
                   scrolling="no"

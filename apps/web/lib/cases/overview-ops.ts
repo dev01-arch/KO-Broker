@@ -35,19 +35,50 @@ export function writeCaseOpsDraft(caseId: string, draft: CaseOpsDraft) {
   }
 }
 
+/** Canonical YYYY-MM-DD from an ISO datetime (storage / API). */
 export function isoToDateInput(iso?: string | null): string {
   if (!iso) return '';
   const slice = iso.slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(slice) ? slice : '';
 }
 
-/** Convert a date input (YYYY-MM-DD) to the ISO datetime PATCH expects. Empty → null (clear). */
+/** Display form dd-mm-yyyy (e.g. 12-11-2026) from ISO or YYYY-MM-DD. */
+export function isoToDmyDisplay(iso?: string | null): string {
+  const ymd = isoToDateInput(iso);
+  if (!ymd) return '';
+  const [y, m, d] = ymd.split('-');
+  if (!y || !m || !d) return '';
+  return `${d}-${m}-${y}`;
+}
+
+/** Parse dd-mm-yyyy, D/M/Y, or YYYY-MM-DD → YYYY-MM-DD. */
+export function parseFlexibleDateToYmd(raw: string): string {
+  const value = raw.trim();
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) return '';
+    return value;
+  }
+  const match = value.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+  if (!match) return '';
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const ymd = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (dt.getUTCFullYear() !== year || dt.getUTCMonth() !== month - 1 || dt.getUTCDate() !== day) return '';
+  return ymd;
+}
+
+/** Convert a date input (dd-mm-yyyy or YYYY-MM-DD) to the ISO datetime PATCH expects. Empty → null (clear). */
 export function dateInputToIso(raw: string): string | null {
   const value = raw.trim();
   if (!value) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${value}T00:00:00.000Z`;
-  const parsed = new Date(value);
-  return Number.isFinite(parsed.getTime()) ? parsed.toISOString() : null;
+  const ymd = parseFlexibleDateToYmd(value);
+  if (ymd) return `${ymd}T00:00:00.000Z`;
+  return null;
 }
 
 export type NoteEntry = { at: string; body: string };
@@ -74,8 +105,8 @@ export function appendNoteThread(existing: string, body: string, at = new Date()
   const trimmed = body.trim();
   if (!trimmed) return existing;
   const stamp = at.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
+    day: 'numeric',
+    month: 'numeric',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',

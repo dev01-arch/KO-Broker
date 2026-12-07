@@ -75,7 +75,16 @@ function fmtBps(bps: number): string {
 function fmtDate(iso: string | null): string {
   if (!iso) return 'recent data';
   try {
-    return new Date(iso).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+    const ymd = String(iso).trim().slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+      const [y, m, d] = ymd.split('-').map(Number);
+      return `${d}/${m}/${y}`;
+    }
+    return new Date(iso).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'numeric',
+      year: 'numeric',
+    });
   } catch {
     return 'recent data';
   }

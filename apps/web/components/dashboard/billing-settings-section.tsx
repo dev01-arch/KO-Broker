@@ -30,7 +30,7 @@ function formatBillingDate(isoDate: string | null | undefined): string | null {
   if (!isoDate) return null;
   return new Date(isoDate).toLocaleDateString('en-GB', {
     day: 'numeric',
-    month: 'long',
+    month: 'numeric',
     year: 'numeric',
   });
 }
