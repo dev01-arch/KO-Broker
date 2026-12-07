@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { runRateEndAlerts } from '@/lib/cases/rate-end-alerts';
 import { processDueMessageEmailDigests } from '@/lib/notifications/message-email-digest';
 import { cleanupOrphanedR2Uploads } from '@/lib/storage/r2';
 
@@ -43,7 +44,17 @@ async function runCron(req: NextRequest) {
       };
     }
 
-    return NextResponse.json({ ok: true, ...result, r2OrphanCleanup });
+    let rateEndAlerts: Awaited<ReturnType<typeof runRateEndAlerts>> | { error: string };
+    try {
+      rateEndAlerts = await runRateEndAlerts();
+    } catch (rateEndError) {
+      console.error('[cron/message-email-digests][rate-end-alerts]', rateEndError);
+      rateEndAlerts = {
+        error: rateEndError instanceof Error ? rateEndError.message : 'Rate-end alerts failed',
+      };
+    }
+
+    return NextResponse.json({ ok: true, ...result, r2OrphanCleanup, rateEndAlerts });
   } catch (error) {
     console.error('[cron/message-email-digests]', error);
     return NextResponse.json(

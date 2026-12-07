@@ -7,6 +7,7 @@ import { clientAssignedToAdviserWhere, isRestrictedAdviser } from '@/lib/auth/ad
 import { UpdateClientSchema } from '@ko/types';
 import { deleteClientForOrg, patchClientForOrg } from '@/lib/api/clients-data';
 import { getClientProtectionSummary } from '@/lib/api/protection-data';
+import { getClientExistingMortgages } from '@/lib/api/rate-ends-data';
 
 // ── GET /api/clients/[id] ─────────────────────────────────────────────────────
 
@@ -73,7 +74,10 @@ export const GET = createParamHandler<unknown, { id: string }>({
             responseData.cases = client.cases.map((c) => maskCaseFinancials(c));
         }
 
-        const protectionSummary = await getClientProtectionSummary(orgId!, id);
+        const [protectionSummary, existingMortgages] = await Promise.all([
+            getClientProtectionSummary(orgId!, id),
+            getClientExistingMortgages(orgId!, id, hideAccountDetails),
+        ]);
 
         return NextResponse.json(
             {
@@ -83,8 +87,10 @@ export const GET = createParamHandler<unknown, { id: string }>({
                     _count: {
                         ...responseData._count,
                         protectionPolicies: protectionSummary.count,
+                        existingMortgages: existingMortgages.length,
                     },
                     protectionSummary,
+                    existingMortgages,
                 },
             },
             { status: 200 },

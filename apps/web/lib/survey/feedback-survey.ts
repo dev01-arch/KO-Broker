@@ -63,6 +63,26 @@ export function surveyBelowExpected(answers: FeedbackAnswers): boolean {
   return ratingLow || answeredNo;
 }
 
+/** Average score on 1..3 scale across answered rating questions; null if only N/A. */
+export function computeSurveyOverallScore(answers: FeedbackAnswers): number | null {
+  let scoreTotal = 0;
+  let scoreCount = 0;
+  for (const question of RATING_QUESTIONS) {
+    const val = answers[question.id];
+    if (val === 'Better than expected') {
+      scoreTotal += 3;
+      scoreCount += 1;
+    } else if (val === 'As expected') {
+      scoreTotal += 2;
+      scoreCount += 1;
+    } else if (val === 'Below expectation') {
+      scoreTotal += 1;
+      scoreCount += 1;
+    }
+  }
+  return scoreCount > 0 ? Number((scoreTotal / scoreCount).toFixed(2)) : null;
+}
+
 export function feedbackAnswersValid(answers: FeedbackAnswers): boolean {
   const ratings = RATING_QUESTIONS.every((question) =>
     (RATING_OPTIONS as readonly string[]).includes(answers[question.id] ?? ''),

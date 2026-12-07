@@ -1,6 +1,16 @@
 import { prisma } from '@/lib/db';
 import { Prisma } from '@ko/db';
-import type { OrgIntegrations, OrgMessagingSettings, UpdateIntegrationsInput, UpdateMessagingSettingsInput } from '@ko/types';
+import type {
+  OrgIntegrations,
+  OrgMessagingSettings,
+  RateEndNotificationSettingsInput,
+  UpdateIntegrationsInput,
+  UpdateMessagingSettingsInput,
+} from '@ko/types';
+import {
+  parseRateEndSettings,
+  type RateEndSettings,
+} from '@/lib/cases/rate-end-alerts';
 import { devStore } from '@/lib/api/dev-store';
 import { isPrismaConnectionError } from '@/lib/api/prisma-errors';
 import { planLimitsEnforced } from '@/lib/api/plan-access';
@@ -473,4 +483,53 @@ export async function createAdviserForOrg(
     }
     throw error;
   }
+}
+
+export async function getOrgRateEndSettings(orgId: string): Promise<RateEndSettings> {
+  try {
+    const org = await prisma.organisation.findUnique({
+      where: { id: orgId },
+      select: { settings: true },
+    });
+    return parseRateEndSettings(org?.settings);
+  } catch (error) {
+    if (shouldUseDevStore(error)) {
+      return parseRateEndSettings(devStore.getOrgSettings(orgId));
+    }
+    throw error;
+  }
+}
+
+export async function updateOrgRateEndSettings(
+  orgId: string,
+  input: RateEndNotificationSettingsInput,
+): Promise<RateEndSettings> {
+  const org = await prisma.organisation.findUnique({
+    where: { id: orgId },
+    select: { settings: true },
+  });
+  const existingSettings =
+    org?.settings && typeof org.settings === 'object' && !Array.isArray(org.settings)
+      ? ({ ...(org.settings as Record<string, unknown>) } as Record<string, unknown>)
+      : {};
+  const current = parseRateEndSettings(existingSettings);
+  const next: RateEndSettings = {
+    leadDays:
+      input.leadDays && input.leadDays.length > 0
+        ? Array.from(new Set(input.leadDays)).sort((a, b) => b - a)
+        : current.leadDays,
+    emailEnabled: input.emailEnabled ?? current.emailEnabled,
+  };
+
+  await prisma.organisation.update({
+    where: { id: orgId },
+    data: {
+      settings: {
+        ...existingSettings,
+        rateEndAlerts: next,
+      } as unknown as Prisma.InputJsonValue,
+    },
+  });
+
+  return next;
 }

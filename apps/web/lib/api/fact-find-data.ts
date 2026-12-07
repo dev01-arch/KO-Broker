@@ -239,6 +239,22 @@ export async function upsertFactFindWithCompliance(
       }
     }
 
+    if (markComplete && (sectionData.existingMortgages || caseRecord.factFind?.existingMortgages)) {
+      void import('@/lib/api/rate-ends-data')
+        .then(({ syncExistingMortgageFromFactFind }) =>
+          syncExistingMortgageFromFactFind({
+            orgId,
+            clientId: caseRecord.clientId,
+            caseId,
+            propertyId: caseRecord.propertyId,
+            existingMortgages: sectionData.existingMortgages ?? caseRecord.factFind?.existingMortgages,
+          }),
+        )
+        .catch((err) => {
+          console.error('[upsertFactFindWithCompliance][rate-end-sync]', err);
+        });
+    }
+
     if (markComplete && (caseRecord.stage === 'ENQUIRY' || caseRecord.stage === 'FACT_FIND')) {
       await promoteCompletedFactFindToResearch({
         caseId,
@@ -342,6 +358,22 @@ export async function completePortalFactFind(session: {
         body: 'I have completed my Fact-Find questionnaire and submitted it for review.',
       },
     });
+
+    if (caseRecord.factFind.existingMortgages) {
+      void import('@/lib/api/rate-ends-data')
+        .then(({ syncExistingMortgageFromFactFind }) =>
+          syncExistingMortgageFromFactFind({
+            orgId: session.orgId,
+            clientId: session.clientId,
+            caseId: session.caseId,
+            propertyId: caseRecord.propertyId,
+            existingMortgages: caseRecord.factFind?.existingMortgages,
+          }),
+        )
+        .catch((err) => {
+          console.error('[completePortalFactFind][rate-end-sync]', err);
+        });
+    }
 
     if (caseRecord.stage === 'ENQUIRY' || caseRecord.stage === 'FACT_FIND') {
       await promoteCompletedFactFindToResearch({

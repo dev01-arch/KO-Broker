@@ -130,6 +130,32 @@ export async function advanceCaseStage(
       },
     });
 
+    if (targetCaseStage === 'COMPLETION') {
+      void import('@/lib/api/rate-ends-data')
+        .then(({ recordExistingMortgageOnCaseCompletion }) =>
+          recordExistingMortgageOnCaseCompletion({
+            id: updatedCase.id,
+            orgId,
+            clientId: updatedCase.clientId,
+            propertyId: updatedCase.propertyId,
+            lenderId: updatedCase.lenderId,
+            lenderOtherName: updatedCase.lenderOtherName,
+            selectedLender: updatedCase.selectedLender,
+            selectedProduct: updatedCase.selectedProduct,
+            selectedRate: updatedCase.selectedRate,
+            rateType: updatedCase.rateType,
+            loanAmount: updatedCase.loanAmount,
+            monthlyPayment: updatedCase.monthlyPayment,
+            initialRateEndsAt: updatedCase.initialRateEndsAt,
+            termYears: updatedCase.termYears,
+            completionAt: updatedCase.completionAt,
+          }),
+        )
+        .catch((err) => {
+          console.error('[advanceCaseStage][rate-end-completion]', err);
+        });
+    }
+
     const clientEmail = caseRecord.client.email;
     const clientPhone = caseRecord.client.phone;
 

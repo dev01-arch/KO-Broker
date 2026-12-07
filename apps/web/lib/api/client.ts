@@ -14,9 +14,12 @@ import type {
 import type {
   CasePreviewResponse,
   CreateCaseFeeForCaseInput,
+  CreateExistingMortgageInput,
   CreateProtectionPolicyInput,
   CurrentRatesResponse,
+  ExistingMortgageSource,
   ExistingProductInput,
+  ExistingRateType,
   ExtractApplicantTarget,
   FeeBasis,
   FeeKind,
@@ -28,8 +31,12 @@ import type {
   OverviewResponse,
   ProtectionStatus,
   ProtectionType,
+  RateEndNotificationSettingsInput,
+  RateEndWorkflowStatus,
+  RateEndsQuery,
   SnapshotResponse,
   UpdateCaseFeeInput,
+  UpdateExistingMortgageInput,
   UpdateProtectionPolicyInput,
 } from '@ko/types';
 import {
@@ -2203,5 +2210,90 @@ export const feesApi = {
     if (query.stage) qs.set('stage', query.stage);
     const q = qs.toString() ? `?${qs}` : '';
     return apiFetch<FeeSummaryBreakdown>(`/api/fees/summary${q}`, token);
+  },
+};
+
+export interface ExistingMortgageView {
+  id: string;
+  orgId: string;
+  clientId: string;
+  propertyId?: string | null;
+  sourceCaseId?: string | null;
+  lenderId?: string | null;
+  lenderOtherName?: string | null;
+  lenderName?: string | null;
+  productName?: string | null;
+  rateType: ExistingRateType;
+  currentRate?: number | null;
+  balance?: string | null;
+  monthlyPayment?: string | null;
+  rateEndsAt?: string | null;
+  ercAmount?: string | null;
+  ercPct?: string | null;
+  ercEndsAt?: string | null;
+  termEndsAt?: string | null;
+  accountReference?: string | null;
+  maskedAccountReference?: string | null;
+  source: ExistingMortgageSource;
+  workflowStatus: RateEndWorkflowStatus;
+  dismissedAt?: string | null;
+  notes?: string | null;
+  daysRemaining?: number | null;
+  countdownTone: 'red' | 'amber' | 'normal' | 'none';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RateEndNotificationSettingsView {
+  leadDays: number[];
+  emailEnabled: boolean;
+}
+
+export const rateEndsApi = {
+  listWorklist(token: string, query: RateEndsQuery = { page: 1, perPage: 25 }) {
+    const qs = new URLSearchParams();
+    if (query.window !== undefined) qs.set('window', String(query.window));
+    if (query.adviser) qs.set('adviser', query.adviser);
+    if (query.status) qs.set('status', query.status);
+    if (query.clientId) qs.set('clientId', query.clientId);
+    if (query.search) qs.set('search', query.search);
+    if (query.page) qs.set('page', String(query.page));
+    if (query.perPage) qs.set('perPage', String(query.perPage));
+    const q = qs.toString() ? `?${qs}` : '';
+    return apiFetch<ExistingMortgageView[]>(`/api/rate-ends${q}`, token);
+  },
+
+  createExistingMortgage(token: string, input: CreateExistingMortgageInput) {
+    return apiFetch<ExistingMortgageView>('/api/existing-mortgages', token, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+
+  updateExistingMortgage(token: string, id: string, input: UpdateExistingMortgageInput) {
+    return apiFetch<ExistingMortgageView>(
+      `/api/existing-mortgages/${encodeURIComponent(id)}`,
+      token,
+      { method: 'PATCH', body: JSON.stringify(input) },
+    );
+  },
+
+  deleteExistingMortgage(token: string, id: string) {
+    return apiFetch<{ deleted: boolean }>(
+      `/api/existing-mortgages/${encodeURIComponent(id)}`,
+      token,
+      { method: 'DELETE' },
+    );
+  },
+
+  getAlertSettings(token: string) {
+    return apiFetch<RateEndNotificationSettingsView>('/api/settings/rate-end-alerts', token);
+  },
+
+  updateAlertSettings(token: string, input: RateEndNotificationSettingsInput) {
+    return apiFetch<RateEndNotificationSettingsView>('/api/settings/rate-end-alerts', token, {
+      method: 'PATCH',
+      body: JSON.stringify(input),
+    });
   },
 };

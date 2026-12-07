@@ -2258,4 +2258,70 @@ export const ENDPOINTS: EndpointDef[] = [
             { status: 403, description: 'Forbidden', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot access commission or fee records.' } } },
         ],
     },
+    {
+        method: 'GET',
+        path: '/api/rate-ends',
+        summary: 'Client existing-mortgage rate-end worklist (PRD-24)',
+        description: 'Lists client ExistingMortgage records ordered by soonest `rateEndsAt`, with UTC `daysRemaining`, countdown severity (`red <= 30`, `amber <= 90`), adviser/window/status filters, and `meta.clientRatesEnding90d` separate from the pipeline radar.',
+        auth: true,
+        tags: ['Rate Ends'],
+        params: [
+            { name: 'window', in: 'query', required: false, type: 'number', description: 'Window in days (e.g. 30, 90, 180) or `all`' },
+            { name: 'adviser', in: 'query', required: false, type: 'string', description: 'Filter by assigned member ID' },
+            { name: 'status', in: 'query', required: false, type: 'string', description: 'Workflow status', enum: ['NOT_CONTACTED', 'CONTACTED', 'CASE_OPENED', 'DISMISSED'] },
+            { name: 'clientId', in: 'query', required: false, type: 'string', description: 'Filter by client ID' },
+            { name: 'search', in: 'query', required: false, type: 'string', description: 'Search lender, product, client name, or reference' },
+        ],
+        responses: [
+            { status: 200, description: 'Rate-end worklist items', example: { success: true, data: [], meta: { total: 0, page: 1, perPage: 25, clientRatesEnding90d: 0 } } },
+        ],
+    },
+    {
+        method: 'POST',
+        path: '/api/existing-mortgages',
+        summary: 'Create client existing mortgage record',
+        description: 'Creates a structured ExistingMortgage row linked to a client (and optionally a property) to power Client card countdowns, Product Transfer pre-fill, and threshold alerts. Blocks VIEWER role with 403.',
+        auth: true,
+        tags: ['Rate Ends'],
+        responses: [
+            { status: 201, description: 'Existing mortgage created', example: { success: true, data: { id: 'em_1', rateType: 'FIXED', daysRemaining: 74, countdownTone: 'amber' } } },
+            { status: 403, description: 'Forbidden for VIEWER', example: { success: false, error: { code: 'FORBIDDEN', message: 'Viewers cannot modify existing mortgage records' } } },
+        ],
+    },
+    {
+        method: 'PATCH',
+        path: '/api/existing-mortgages/[id]',
+        summary: 'Update or dismiss existing mortgage record',
+        description: 'Updates rate-end details or workflow status (`NOT_CONTACTED | CONTACTED | CASE_OPENED | DISMISSED`). Setting `DISMISSED` records `dismissedAt` and stops future rate-end alerts.',
+        auth: true,
+        tags: ['Rate Ends'],
+        params: [
+            { name: 'id', in: 'path', required: true, type: 'string', description: 'ExistingMortgage CUID' },
+        ],
+        responses: [
+            { status: 200, description: 'Existing mortgage updated', example: { success: true, data: { id: 'em_1', workflowStatus: 'DISMISSED' } } },
+        ],
+    },
+    {
+        method: 'GET',
+        path: '/api/settings/rate-end-alerts',
+        summary: 'Get organisation rate-end alert settings',
+        description: 'Returns configured `leadDays` (default `[180, 90, 30]`) and `emailEnabled` flag.',
+        auth: true,
+        tags: ['Rate Ends'],
+        responses: [
+            { status: 200, description: 'Rate-end alert settings', example: { success: true, data: { leadDays: [180, 90, 30], emailEnabled: false } } },
+        ],
+    },
+    {
+        method: 'PATCH',
+        path: '/api/settings/rate-end-alerts',
+        summary: 'Update organisation rate-end alert settings (ADMIN)',
+        description: 'Updates threshold lead days (e.g. `[180, 90, 30]`) and email notification flag.',
+        auth: true,
+        tags: ['Rate Ends'],
+        responses: [
+            { status: 200, description: 'Settings updated', example: { success: true, data: { leadDays: [180, 90, 30], emailEnabled: true } } },
+        ],
+    },
 ];

@@ -204,6 +204,29 @@ enum FeeStatus {
   WRITTEN_OFF
 }
 
+// ── PRD-24: ExistingMortgage & Rate-End Alerts enums ──────────────────────────
+
+enum ExistingRateType {
+  FIXED
+  TRACKER
+  VARIABLE
+  DISCOUNT
+  OTHER
+}
+
+enum ExistingMortgageSource {
+  FACT_FIND
+  MANUAL
+  CASE_COMPLETION
+}
+
+enum RateEndWorkflowStatus {
+  NOT_CONTACTED
+  CONTACTED
+  CASE_OPENED
+  DISMISSED
+}
+
 // ── Models ─────────────────────────────────────
 
 model Organisation {
@@ -231,6 +254,9 @@ model Organisation {
   properties               Property[]
   protectionPolicies       ProtectionPolicy[]
   caseFees                 CaseFee[]
+  existingMortgages        ExistingMortgage[]
+  rateEndAlerts            RateEndAlert[]
+  clientSurveyResponses    ClientSurveyResponse[]
 
   @@map("organisations")
 }
@@ -330,6 +356,8 @@ model Client {
   properties         Property[]
   infoRequests       ClientInfoRequest[]
   protectionPolicies ProtectionPolicy[]
+  existingMortgages  ExistingMortgage[]
+  surveyResponses    ClientSurveyResponse[]
 
   @@unique([orgId, referenceNumber])
   @@map("clients")
@@ -402,6 +430,7 @@ model Case {
   infoRequests       ClientInfoRequest[]
   protectionPolicies ProtectionPolicy[]
   fees               CaseFee[]
+  surveyResponses    ClientSurveyResponse[]
 
   @@unique([orgId, referenceNumber])
   @@map("cases")
@@ -605,6 +634,7 @@ model Lender {
 
   productsConsidered ProductConsidered[]
   cases              Case[]              @relation("CaseLender")
+  existingMortgages  ExistingMortgage[]
 
   @@map("lenders")
 }
@@ -629,6 +659,7 @@ model Property {
   organisation Organisation @relation(fields: [orgId], references: [id])
   client       Client       @relation(fields: [clientId], references: [id])
   cases        Case[]
+  existingMortgages ExistingMortgage[]
 
   @@map("properties")
 }
@@ -862,4 +893,96 @@ model CaseFee {
   @@index([orgId, status])
   @@index([orgId, dueAt])
   @@map("case_fees")
+}
+
+// ── PRD-24: ExistingMortgage & RateEndAlert ────────────────────────────────────
+
+/// Structured client existing mortgage record driving rate-end alerts & PT pre-fill.
+model ExistingMortgage {
+  id               String                 @id @default(cuid())
+  orgId            String
+  clientId         String
+  propertyId       String?
+  sourceCaseId     String?
+  lenderId         String?
+  lenderOtherName  String?
+  productName      String?
+  rateType         ExistingRateType       @default(FIXED)
+  currentRate      Float?
+  balance          Decimal?               @db.Decimal(12, 2)
+  monthlyPayment   Decimal?               @db.Decimal(12, 2)
+  rateEndsAt       DateTime?
+  ercAmount        Decimal?               @db.Decimal(12, 2)
+  ercPct           Decimal?               @db.Decimal(6, 4)
+  ercEndsAt        DateTime?
+  termEndsAt       DateTime?
+  accountReference String?
+  source           ExistingMortgageSource @default(MANUAL)
+  workflowStatus   RateEndWorkflowStatus  @default(NOT_CONTACTED)
+  dismissedAt      DateTime?
+  notes            String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  organisation Organisation   @relation(fields: [orgId], references: [id])
+  client       Client         @relation(fields: [clientId], references: [id])
+  property     Property?      @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  lender       Lender?        @relation(fields: [lenderId], references: [id], onDelete: SetNull)
+  alerts       RateEndAlert[]
+
+  @@index([orgId, rateEndsAt])
+  @@index([orgId, clientId])
+  @@index([orgId, workflowStatus])
+  @@map("existing_mortgages")
+}
+
+/// Idempotent ledger of rate-end notifications fired per (existingMortgage, thresholdDays).
+model RateEndAlert {
+  id                 String   @id @default(cuid())
+  orgId              String
+  existingMortgageId String
+  thresholdDays      Int
+  recipientUserId    String?
+  recipientMemberId  String?
+  messageId          String?
+  sentAt             DateTime @default(now())
+
+  organisation     Organisation     @relation(fields: [orgId], references: [id])
+  existingMortgage ExistingMortgage @relation(fields: [existingMortgageId], references: [id], onDelete: Cascade)
+
+  @@unique([existingMortgageId, thresholdDays])
+  @@index([orgId, sentAt])
+  @@map("rate_end_alerts")
+}
+
+// ── PRD-28 Phase 2: Structured ClientSurveyResponse ───────────────────────────
+
+/// Structured client feedback survey invite & response linked directly to Client and Case.
+/// Indexed `tokenHash` avoids scanning FactFind JSON blobs on public `/survey/[token]` lookups.
+model ClientSurveyResponse {
+  id            String    @id @default(cuid())
+  orgId         String
+  clientId      String
+  caseId        String
+  tokenHash     String    @unique
+  sentAt        DateTime
+  expiresAt     DateTime
+  submittedAt   DateTime?
+  answers       Json?
+  comment       String?
+  belowExpected Boolean   @default(false)
+  overallScore  Float?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  organisation Organisation @relation(fields: [orgId], references: [id])
+  client       Client       @relation(fields: [clientId], references: [id])
+  case         Case         @relation(fields: [caseId], references: [id])
+
+  @@unique([caseId, tokenHash])
+  @@index([orgId, clientId])
+  @@index([orgId, caseId])
+  @@index([orgId, submittedAt])
+  @@index([orgId, belowExpected])
+  @@map("client_survey_responses")
 }

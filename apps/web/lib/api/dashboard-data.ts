@@ -6,6 +6,7 @@ import { getOrgProfile, listInvitedAdvisersForOrg } from '@/lib/api/settings-dat
 import { maskCaseFinancials, maskClientFinancials } from '@/lib/auth';
 import { caseAssignedToAdviserWhere } from '@/lib/auth/adviser-scope';
 import { prisma } from '@/lib/db';
+import { countClientRatesEnding90d } from '@/lib/api/rate-ends-data';
 
 const DASHBOARD_LIST_PARAMS = { page: 1, perPage: 100 } as const;
 
@@ -27,7 +28,7 @@ export async function getDashboardBootstrap(orgId: string, user: BootstrapUser) 
   const in90Days = new Date(now);
   in90Days.setDate(in90Days.getDate() + 90);
 
-  const [org, clientsResult, casesResult, advisers] = await Promise.all([
+  const [org, clientsResult, casesResult, advisers, clientRatesEnding90d] = await Promise.all([
     getOrgProfile(orgId, user),
     listClientsForOrg(orgId, {
       ...DASHBOARD_LIST_PARAMS,
@@ -38,6 +39,11 @@ export async function getDashboardBootstrap(orgId: string, user: BootstrapUser) 
       restrictToAdviserUserId: isAdviserWithRestriction ? user.id : undefined,
     }),
     listInvitedAdvisersForOrg(orgId),
+    countClientRatesEnding90d(
+      orgId,
+      isAdviserWithRestriction ? user.id : undefined,
+      now,
+    ),
   ]);
 
   const inWindow = (value: unknown, start: number, end: number) => {
@@ -72,6 +78,8 @@ export async function getDashboardBootstrap(orgId: string, user: BootstrapUser) 
     // PRD-16 W6: radar stat cards
     offersEnding14d,
     ratesEnding90d,
+    // PRD-24: client existing-mortgage rate ends (separate from case pipeline radar)
+    clientRatesEnding90d,
     meta: {
       clients: {
         total: clientsResult.total,

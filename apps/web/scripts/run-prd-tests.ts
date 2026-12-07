@@ -109,6 +109,18 @@ const PRD_SUITES: PrdSuiteSpec[] = [
     files: ['apps/web/lib/api/prd22-fees.test.ts'],
   },
   {
+    id: 'PRD-24',
+    title: 'Mortgage Expiry & Rate-End Renewal Alerts',
+    businessProblem:
+      'Brokers had no structured view of clients’ existing mortgages with other lenders and received zero advance alerts before a fixed rate reverted to SVR.',
+    whatTestsProve: [
+      'Normalises existing mortgage rate-end dates at UTC midnight, assigns `red` (<=30d) / `amber` (<=90d) tones, and cleanly parses legacy Fact-Find `existingMortgages` JSON.',
+      'Fires exactly one milestone alert per band (85d triggers 90-day once, then 30-day fires later), suppresses inactive, referred, dismissed, and open Remortgage/PT clients.',
+      'Creates `ExistingMortgage` records on case `COMPLETION`, enforces `VIEWER` read-only blocks (`403`), adviser/org scoping, financial masking, and `CRON_SECRET` protection.',
+    ],
+    files: ['apps/web/lib/cases/prd24-rate-ends.test.ts'],
+  },
+  {
     id: 'PRD-25',
     title: 'Product Transfer Intake, Same-Lender Pairing & Savings',
     businessProblem:
@@ -149,13 +161,13 @@ const PRD_SUITES: PrdSuiteSpec[] = [
   },
   {
     id: 'PRD-28',
-    title: 'Client Survey Capture Verification & Read Endpoints',
+    title: 'Client Survey Capture, Structured Table & Low-Score Alerts',
     businessProblem:
-      'KO needed proof that client survey replies attach safely to both Case & Client records and wanted status/ratings visible without downloading `.txt` files.',
+      'KO needed proof that client survey replies attach safely to both Case & Client records, fast indexed lookup without scanning FactFind JSON, and automatic adviser alerts on low scores.',
     whatTestsProve: [
-      'Proves `surveyAccess` and `feedbackSurvey` survive fact-find edits saved *after* survey send and *after* survey submission (`VR-2`).',
-      'Confirms 120-day expiry, malformed `expiresAt` handling, missing tokens (`404`), and duplicate submission idempotency (`B28-5`).',
-      'Verifies `GET /api/clients/[id]/surveys` and `GET /api/cases/[id]/survey` compute `Not sent | Sent | Submitted | Expired`, scores, and linked docs under strict org & adviser scoping.',
+      'Proves `surveyAccess` and `feedbackSurvey` survive fact-find edits saved *after* survey send and *after* survey submission (`VR-2`) while `ClientSurveyResponse` dual-writes cleanly (`BR-1`).',
+      'Uses indexed SHA-256 `tokenHash` lookup without scanning FactFind JSON (`BR-2`), enforces 120-day expiry & idempotency (`B28-5`), logs `SURVEY_SENT`/`SURVEY_SUBMITTED` (`BR-5`), and alerts advisers on `belowExpected` responses (`BR-3`).',
+      'Verifies `GET /api/clients/[id]/surveys`, `GET /api/cases/[id]/survey`, backfill mapping, and Reports deduplication so transition counts never double-count.',
     ],
     files: [
       'apps/web/lib/survey/prd28-survey.test.ts',

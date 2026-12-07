@@ -1355,3 +1355,105 @@ export const FeesSummaryQuerySchema = z.object({
   stage: CaseStageSchema.optional(),
 });
 export type FeesSummaryQuery = z.infer<typeof FeesSummaryQuerySchema>;
+
+// ── PRD-24: ExistingMortgage & Rate-End Alerts Schemas ────────────────────────
+
+export const ExistingRateTypeSchema = z.enum([
+  'FIXED',
+  'TRACKER',
+  'VARIABLE',
+  'DISCOUNT',
+  'OTHER',
+]);
+export type ExistingRateType = z.infer<typeof ExistingRateTypeSchema>;
+
+export const ExistingMortgageSourceSchema = z.enum([
+  'FACT_FIND',
+  'MANUAL',
+  'CASE_COMPLETION',
+]);
+export type ExistingMortgageSource = z.infer<typeof ExistingMortgageSourceSchema>;
+
+export const RateEndWorkflowStatusSchema = z.enum([
+  'NOT_CONTACTED',
+  'CONTACTED',
+  'CASE_OPENED',
+  'DISMISSED',
+]);
+export type RateEndWorkflowStatus = z.infer<typeof RateEndWorkflowStatusSchema>;
+
+const ExistingMortgageBaseShape = {
+  clientId: z.string().min(1, 'Client is required'),
+  propertyId: z.string().min(1).nullable().optional(),
+  sourceCaseId: z.string().min(1).nullable().optional(),
+  lenderId: z.string().min(1).nullable().optional(),
+  lenderOtherName: z.string().trim().max(120).nullable().optional(),
+  productName: z.string().trim().max(200).nullable().optional(),
+  rateType: ExistingRateTypeSchema.default('FIXED'),
+  currentRate: z.number().min(0).max(50).nullable().optional(),
+  balance: nonNegativeMoneyInput.nullable().optional(),
+  monthlyPayment: nonNegativeMoneyInput.nullable().optional(),
+  rateEndsAt: caseDateField(),
+  ercAmount: nonNegativeMoneyInput.nullable().optional(),
+  ercPct: nonNegativePercentInput.nullable().optional(),
+  ercEndsAt: caseDateField(),
+  termEndsAt: caseDateField(),
+  accountReference: z.string().trim().max(64).nullable().optional(),
+  source: ExistingMortgageSourceSchema.default('MANUAL'),
+  workflowStatus: RateEndWorkflowStatusSchema.default('NOT_CONTACTED'),
+  notes: z.string().trim().max(2000).nullable().optional(),
+};
+
+export const CreateExistingMortgageSchema = z
+  .object(ExistingMortgageBaseShape)
+  .superRefine((data, ctx) => {
+    if (!data.lenderId && !data.lenderOtherName?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['lenderOtherName'],
+        message: 'Select a lender or enter a lender name',
+      });
+    }
+  });
+export type CreateExistingMortgageInput = z.infer<typeof CreateExistingMortgageSchema>;
+
+export const UpdateExistingMortgageSchema = z.object({
+  propertyId: z.string().min(1).nullable().optional(),
+  lenderId: z.string().min(1).nullable().optional(),
+  lenderOtherName: z.string().trim().max(120).nullable().optional(),
+  productName: z.string().trim().max(200).nullable().optional(),
+  rateType: ExistingRateTypeSchema.optional(),
+  currentRate: z.number().min(0).max(50).nullable().optional(),
+  balance: nonNegativeMoneyInput.nullable().optional(),
+  monthlyPayment: nonNegativeMoneyInput.nullable().optional(),
+  rateEndsAt: caseDateField(),
+  ercAmount: nonNegativeMoneyInput.nullable().optional(),
+  ercPct: nonNegativePercentInput.nullable().optional(),
+  ercEndsAt: caseDateField(),
+  termEndsAt: caseDateField(),
+  accountReference: z.string().trim().max(64).nullable().optional(),
+  workflowStatus: RateEndWorkflowStatusSchema.optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
+export type UpdateExistingMortgageInput = z.infer<typeof UpdateExistingMortgageSchema>;
+
+export const RateEndsQuerySchema = z.object({
+  window: z.coerce.number().int().min(1).max(730).optional(),
+  adviser: z.string().min(1).optional(),
+  status: RateEndWorkflowStatusSchema.optional(),
+  clientId: z.string().min(1).optional(),
+  search: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  perPage: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type RateEndsQuery = z.infer<typeof RateEndsQuerySchema>;
+
+export const RateEndNotificationSettingsSchema = z.object({
+  leadDays: z
+    .array(z.number().int().min(1).max(365))
+    .min(1, 'Select at least one alert lead time')
+    .max(6)
+    .optional(),
+  emailEnabled: z.boolean().optional(),
+});
+export type RateEndNotificationSettingsInput = z.infer<typeof RateEndNotificationSettingsSchema>;

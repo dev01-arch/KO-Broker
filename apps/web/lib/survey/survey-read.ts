@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/db';
+import { isPrismaMissingColumnError } from '@/lib/api/prisma-errors';
 import {
   caseAssignedToAdviserWhere,
   clientAssignedToAdviserWhere,
@@ -7,6 +8,7 @@ import {
   COMMUNICATION_QUESTIONS,
   EXPERIENCE_QUESTIONS,
   YES_NO_QUESTIONS,
+  computeSurveyOverallScore,
   surveyBelowExpected,
   type FeedbackAnswers,
 } from '@/lib/survey/feedback-survey';
@@ -86,6 +88,15 @@ export interface CaseSurveySourceRecord {
   factFind: {
     clientPreferences: unknown;
   } | null;
+  surveyResponses?: Array<{
+    sentAt: Date | string;
+    expiresAt: Date | string;
+    submittedAt?: Date | string | null;
+    answers?: unknown;
+    comment?: string | null;
+    belowExpected?: boolean;
+    overallScore?: number | null;
+  }>;
   documents: Array<{
     id: string;
     name: string;
@@ -154,23 +165,15 @@ function summariseAnswers(answers: FeedbackAnswers): {
   let asExpected = 0;
   let belowExpectation = 0;
   let notApplicable = 0;
-  let scoreTotal = 0;
-  let scoreCount = 0;
 
   for (const id of RATING_QUESTION_IDS) {
     const val = answers[id];
     if (val === 'Better than expected') {
       betterThanExpected += 1;
-      scoreTotal += 3;
-      scoreCount += 1;
     } else if (val === 'As expected') {
       asExpected += 1;
-      scoreTotal += 2;
-      scoreCount += 1;
     } else if (val === 'Below expectation') {
       belowExpectation += 1;
-      scoreTotal += 1;
-      scoreCount += 1;
     } else if (val === 'Not Applicable') {
       notApplicable += 1;
     }
@@ -185,7 +188,7 @@ function summariseAnswers(answers: FeedbackAnswers): {
   }
 
   return {
-    overallScore: scoreCount > 0 ? Number((scoreTotal / scoreCount).toFixed(2)) : null,
+    overallScore: computeSurveyOverallScore(answers),
     ratingsSummary: {
       betterThanExpected,
       asExpected,
@@ -207,21 +210,29 @@ function toFeedbackAnswers(raw: unknown): FeedbackAnswers | null {
   return entries.length > 0 ? Object.fromEntries(entries) : null;
 }
 
+function toIsoTimestamp(value: unknown): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  return asIsoString(value);
+}
+
 /**
- * Pure mapper converting a case + factFind.clientPreferences + survey Document rows
- * into the rollover-safe PRD-28 Phase 1 API shape (preserved in Phase 4).
+ * Pure mapper converting a case + structured ClientSurveyResponse (when present) +
+ * factFind.clientPreferences + survey Document rows into the PRD-28 API shape.
  */
 export function buildCaseSurveySummary(
   record: CaseSurveySourceRecord,
   nowMs: number = Date.now(),
 ): CaseSurveySummary {
+  const latestStructured = record.surveyResponses?.[0] ?? null;
   const preferences = asRecord(record.factFind?.clientPreferences);
   const access = asRecord(preferences?.surveyAccess);
   const response = asRecord(preferences?.feedbackSurvey);
 
-  const sentAt = asIsoString(access?.sentAt);
-  const expiresAt = asIsoString(access?.expiresAt);
-  const submittedAt = asIsoString(response?.submittedAt);
+  const sentAt = toIsoTimestamp(latestStructured?.sentAt) ?? asIsoString(access?.sentAt);
+  const expiresAt = toIsoTimestamp(latestStructured?.expiresAt) ?? asIsoString(access?.expiresAt);
+  const submittedAt =
+    toIsoTimestamp(latestStructured?.submittedAt) ?? asIsoString(response?.submittedAt);
 
   const docs: SurveyDocumentRef[] = record.documents
     .filter((doc) => isSurveyDocument(doc))
@@ -260,10 +271,16 @@ export function buildCaseSurveySummary(
     }
   }
 
-  const answers = toFeedbackAnswers(response?.answers);
-  const comment = asIsoString(response?.comment) ?? (answers?.comment ? answers.comment : null);
+  const answers =
+    toFeedbackAnswers(latestStructured?.answers) ?? toFeedbackAnswers(response?.answers);
+  const comment =
+    asIsoString(latestStructured?.comment) ??
+    asIsoString(response?.comment) ??
+    (answers?.comment ? answers.comment : null);
   const belowExpected =
-    response?.belowExpected === true || (answers ? surveyBelowExpected(answers) : false);
+    latestStructured?.belowExpected === true ||
+    response?.belowExpected === true ||
+    (answers ? surveyBelowExpected(answers) : false);
   const stats = answers ? summariseAnswers(answers) : null;
 
   return {
@@ -279,7 +296,7 @@ export function buildCaseSurveySummary(
     expiresAt,
     submittedAt,
     belowExpected,
-    overallScore: stats?.overallScore ?? null,
+    overallScore: latestStructured?.overallScore ?? stats?.overallScore ?? null,
     ratingsSummary: stats?.ratingsSummary ?? null,
     answers,
     comment,
@@ -290,78 +307,133 @@ export function buildCaseSurveySummary(
 const defaultDeps: SurveyReadDeps = {
   now: () => Date.now(),
   findCase: async (orgId, caseId, restrictToAdviserUserId) => {
-    const row = await prisma.case.findFirst({
-      where: {
-        id: caseId,
-        orgId,
-        ...(restrictToAdviserUserId
-          ? caseAssignedToAdviserWhere(restrictToAdviserUserId)
-          : {}),
-      },
-      select: {
-        id: true,
-        referenceNumber: true,
-        type: true,
-        stage: true,
-        clientId: true,
-        client: { select: { id: true, firstName: true, lastName: true, email: true } },
-        factFind: { select: { clientPreferences: true } },
-        documents: {
-          where: { documentType: 'COMPLIANCE' },
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            name: true,
-            storageUrl: true,
-            caseId: true,
-            clientId: true,
-            createdAt: true,
-          },
+    const baseWhere = {
+      id: caseId,
+      orgId,
+      ...(restrictToAdviserUserId
+        ? caseAssignedToAdviserWhere(restrictToAdviserUserId)
+        : {}),
+    };
+    const baseSelect = {
+      id: true,
+      referenceNumber: true,
+      type: true,
+      stage: true,
+      clientId: true,
+      client: { select: { id: true, firstName: true, lastName: true, email: true } },
+      factFind: { select: { clientPreferences: true } },
+      documents: {
+        where: { documentType: 'COMPLIANCE' as const },
+        orderBy: { createdAt: 'desc' as const },
+        select: {
+          id: true,
+          name: true,
+          storageUrl: true,
+          caseId: true,
+          clientId: true,
+          createdAt: true,
         },
       },
-    });
-    return row;
+    };
+    try {
+      return await prisma.case.findFirst({
+        where: baseWhere,
+        select: {
+          ...baseSelect,
+          surveyResponses: {
+            orderBy: { sentAt: 'desc' },
+            take: 1,
+            select: {
+              sentAt: true,
+              expiresAt: true,
+              submittedAt: true,
+              answers: true,
+              comment: true,
+              belowExpected: true,
+              overallScore: true,
+            },
+          },
+        },
+      });
+    } catch (error) {
+      if (!isPrismaMissingColumnError(error)) throw error;
+      return prisma.case.findFirst({ where: baseWhere, select: baseSelect });
+    }
   },
   findClientWithCases: async (orgId, clientId, restrictToAdviserUserId) => {
-    const row = await prisma.client.findFirst({
-      where: {
-        id: clientId,
-        orgId,
-        ...(restrictToAdviserUserId
-          ? clientAssignedToAdviserWhere(restrictToAdviserUserId)
-          : {}),
+    const baseWhere = {
+      id: clientId,
+      orgId,
+      ...(restrictToAdviserUserId
+        ? clientAssignedToAdviserWhere(restrictToAdviserUserId)
+        : {}),
+    };
+    const caseBaseSelect = {
+      id: true,
+      referenceNumber: true,
+      type: true,
+      stage: true,
+      factFind: { select: { clientPreferences: true } },
+      documents: {
+        where: { documentType: 'COMPLIANCE' as const },
+        orderBy: { createdAt: 'desc' as const },
+        select: {
+          id: true,
+          name: true,
+          storageUrl: true,
+          caseId: true,
+          clientId: true,
+          createdAt: true,
+        },
       },
-      select: {
-        id: true,
-        referenceNumber: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        cases: {
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            referenceNumber: true,
-            type: true,
-            stage: true,
-            factFind: { select: { clientPreferences: true } },
-            documents: {
-              where: { documentType: 'COMPLIANCE' },
-              orderBy: { createdAt: 'desc' },
-              select: {
-                id: true,
-                name: true,
-                storageUrl: true,
-                caseId: true,
-                clientId: true,
-                createdAt: true,
+    };
+    try {
+      return await prisma.client.findFirst({
+        where: baseWhere,
+        select: {
+          id: true,
+          referenceNumber: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          cases: {
+            orderBy: { createdAt: 'desc' },
+            select: {
+              ...caseBaseSelect,
+              surveyResponses: {
+                orderBy: { sentAt: 'desc' },
+                take: 1,
+                select: {
+                  sentAt: true,
+                  expiresAt: true,
+                  submittedAt: true,
+                  answers: true,
+                  comment: true,
+                  belowExpected: true,
+                  overallScore: true,
+                },
               },
             },
           },
         },
-      },
-    });
-    return row;
+      });
+    } catch (error) {
+      if (!isPrismaMissingColumnError(error)) throw error;
+      return prisma.client.findFirst({
+        where: baseWhere,
+        select: {
+          id: true,
+          referenceNumber: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          cases: {
+            orderBy: { createdAt: 'desc' },
+            select: caseBaseSelect,
+          },
+        },
+      });
+    }
   },
 };
 

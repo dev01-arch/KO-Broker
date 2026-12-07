@@ -338,6 +338,7 @@ export interface UpdateCaseDeps {
   ) => Promise<UpdatedCaseRow>;
   writeAuditLog: typeof logAuditEvent;
   checkStale: typeof checkAndSetRecommendationStale;
+  recordCompletionMortgage?: (orgId: string, caseId: string) => Promise<unknown>;
 }
 
 const defaultUpdateCaseDeps: UpdateCaseDeps = {
@@ -379,6 +380,31 @@ const defaultUpdateCaseDeps: UpdateCaseDeps = {
     }) as never,
   writeAuditLog: logAuditEvent,
   checkStale: checkAndSetRecommendationStale,
+  recordCompletionMortgage: async (orgId: string, caseId: string) => {
+    const row = await prisma.case.findFirst({
+      where: { id: caseId, orgId },
+      select: {
+        id: true,
+        orgId: true,
+        clientId: true,
+        propertyId: true,
+        lenderId: true,
+        lenderOtherName: true,
+        selectedLender: true,
+        selectedProduct: true,
+        selectedRate: true,
+        rateType: true,
+        loanAmount: true,
+        monthlyPayment: true,
+        initialRateEndsAt: true,
+        termYears: true,
+        completionAt: true,
+      },
+    });
+    if (!row) return;
+    const { recordExistingMortgageOnCaseCompletion } = await import('@/lib/api/rate-ends-data');
+    return recordExistingMortgageOnCaseCompletion(row);
+  },
 };
 
 export async function updateCaseForOrg(
@@ -546,6 +572,12 @@ export async function updateCaseForOrg(
         changedFields,
         reason: `Case financial details updated (${changedFields.join(', ')})`,
         userId: options?.userId,
+      });
+    }
+
+    if (input.stage === 'COMPLETION' && existing.stage !== 'COMPLETION' && deps.recordCompletionMortgage) {
+      void deps.recordCompletionMortgage(orgId, id).catch((err) => {
+        console.error('[updateCaseForOrg][rate-end-completion]', err);
       });
     }
 
