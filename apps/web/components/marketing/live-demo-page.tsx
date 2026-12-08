@@ -36,6 +36,9 @@ import {
   clientsApi,
   lendersApi,
   complianceApi,
+  feesApi,
+  protectionApi,
+  rateEndsApi,
   reportsApi,
   documentsApi,
   formatApiError,
@@ -47,11 +50,19 @@ import {
   normalizeAiReportSections,
   type AiReport,
   type Case,
+  type CaseFeeRecordView,
   type CaseSummary,
   type CaseStage,
   type ClientSummary,
   type CreateCaseInput,
   type CreateClientInput,
+  type ExistingMortgageView,
+  type ExistingProductInput,
+  type FeeBasis,
+  type FeeStatus,
+  type ProtectionPolicy,
+  type ProtectionStatus,
+  type ProtectionType,
   type AdviserRecord,
   type DocumentType,
   type MessageRecord,
@@ -88,34 +99,15 @@ import {
   formatPropertySummary,
   isoToDateInput,
   parseNoteThread,
-  readCaseOpsDraft,
-  writeCaseOpsDraft,
   type CaseOpsDraft,
 } from '@/lib/cases/overview-ops';
 import {
   computeRateDelta,
   formatGbp,
   formatRatePct,
-  readExistingProduct,
-  writeExistingProduct,
   type ExistingProductDraft,
 } from '@/lib/cases/product-transfer-demo';
-import {
-  addInfoRequest,
-  clearStale,
-  forceStale,
-  fulfilInfoRequests,
-  listClientProperties,
-  listInfoRequests,
-  markFactsStale,
-  markRecommendationSnapshot,
-  radarCaseIds,
-  readCaseProperty,
-  readProductExtras,
-  readStale,
-  upsertCaseProperty,
-  writeProductExtras,
-} from '@/lib/cases/prd16-store';
+import { radarCaseIds } from '@/lib/cases/prd16-store';
 
 /** Persist current bootstrap-shaped lists so the iframe can paint instantly next load. */
 function persistLiveListsSnapshot(
@@ -612,6 +604,204 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   }
   // Track the currently open case so async click handlers can reference it.
   const activeCaseIdRef = useRef<string>('');
+  const liveCaseFeesRef = useRef<Record<string, CaseFeeRecordView[]>>({});
+
+  function draftToExistingProductInput(draft: ExistingProductDraft): ExistingProductInput {
+    const ercNum = draft.erc ? Number(String(draft.erc).replace(/[^0-9.]/g, '')) : NaN;
+    return {
+      lenderName: draft.lender.trim(),
+      ...(draft.productName?.trim() ? { productName: draft.productName.trim() } : {}),
+      ...(draft.rateType?.trim() ? { rateType: draft.rateType.trim() } : {}),
+      ...(draft.currentRate != null && Number.isFinite(Number(draft.currentRate))
+        ? { currentRate: Number(draft.currentRate) }
+        : {}),
+      ...(draft.rateEndsAt ? { rateEndsAt: draft.rateEndsAt } : {}),
+      ...(draft.monthlyPayment != null && Number.isFinite(Number(draft.monthlyPayment))
+        ? { monthlyPayment: Number(draft.monthlyPayment) }
+        : {}),
+      ...(draft.outstandingBalance != null && Number.isFinite(Number(draft.outstandingBalance))
+        ? { outstandingBalance: Number(draft.outstandingBalance) }
+        : {}),
+      ...(draft.remainingTermYears != null && Number(draft.remainingTermYears) > 0
+        ? { remainingTermMonths: Math.round(Number(draft.remainingTermYears) * 12) }
+        : {}),
+      ...(Number.isFinite(ercNum) && ercNum > 0 ? { ercAmount: ercNum } : {}),
+      ...(draft.ercEndsAt ? { ercEndsAt: draft.ercEndsAt } : {}),
+      ...(draft.accountRef?.trim() ? { accountReference: draft.accountRef.trim() } : {}),
+    };
+  }
+
+  function existingProductInputToDraft(
+    raw: ExistingProductInput | Record<string, unknown> | null | undefined,
+  ): ExistingProductDraft | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    const lender =
+      typeof obj.lenderName === 'string' && obj.lenderName.trim()
+        ? obj.lenderName.trim()
+        : typeof obj.lender === 'string'
+          ? obj.lender.trim()
+          : '';
+    if (!lender && !obj.rateEndsAt) return null;
+    const remMonths = typeof obj.remainingTermMonths === 'number' ? obj.remainingTermMonths : null;
+    const remYears =
+      typeof obj.remainingTermYears === 'number'
+        ? obj.remainingTermYears
+        : remMonths && remMonths > 0
+          ? Math.max(1, Math.round(remMonths / 12))
+          : null;
+    const ercText =
+      typeof obj.erc === 'string'
+        ? obj.erc
+        : obj.ercAmount != null
+          ? `£${Number(obj.ercAmount).toLocaleString('en-GB')}`
+          : obj.ercPct != null
+            ? `${obj.ercPct}%`
+            : '';
+    return {
+      lender,
+      productName: typeof obj.productName === 'string' ? obj.productName : undefined,
+      rateType: typeof obj.rateType === 'string' ? obj.rateType : undefined,
+      currentRate: typeof obj.currentRate === 'number' ? obj.currentRate : null,
+      rateEndsAt: typeof obj.rateEndsAt === 'string' ? obj.rateEndsAt.slice(0, 10) : undefined,
+      monthlyPayment: typeof obj.monthlyPayment === 'number' ? obj.monthlyPayment : null,
+      outstandingBalance:
+        typeof obj.outstandingBalance === 'number' ? obj.outstandingBalance : null,
+      remainingTermYears: remYears,
+      erc: ercText || undefined,
+      ercEndsAt: typeof obj.ercEndsAt === 'string' ? obj.ercEndsAt.slice(0, 10) : undefined,
+      accountRef:
+        typeof obj.accountReference === 'string'
+          ? obj.accountReference
+          : typeof obj.accountRef === 'string'
+            ? obj.accountRef
+            : undefined,
+    };
+  }
+
+  function mapRateEndToProto(row: ExistingMortgageView) {
+    const c = row.client;
+    const fallbackClient = clientsDataRef.current.find((cl) => cl.id === row.clientId);
+    const clientName = c
+      ? formatClientName({
+          clientType: (c.clientType as ClientSummary['clientType']) ?? 'INDIVIDUAL',
+          companyName: c.companyName,
+          firstName: c.firstName,
+          lastName: c.lastName,
+        })
+      : fallbackClient
+        ? formatClientName(fallbackClient)
+        : 'Client';
+    const rateTypeLabel =
+      row.rateType === 'TRACKER'
+        ? 'Tracker'
+        : row.rateType === 'DISCOUNT'
+          ? 'Discount'
+          : row.rateType === 'FIXED'
+            ? 'Fixed'
+            : row.rateType;
+    const adviserName = c?.assignedMember
+      ? `${c.assignedMember.firstName} ${c.assignedMember.lastName}`.trim()
+      : 'Unassigned';
+    const sourceLabel =
+      row.source === 'CASE_COMPLETION'
+        ? 'Case completion'
+        : row.source === 'FACT_FIND'
+          ? 'Fact-Find'
+          : 'Manual';
+    const statusLabel =
+      row.workflowStatus === 'DISMISSED'
+        ? 'Dismissed'
+        : row.workflowStatus === 'CONTACTED'
+          ? 'Contacted'
+          : 'Not contacted';
+    return {
+      id: row.id,
+      clientId: row.clientId,
+      clientName,
+      lender: row.lenderName || row.lenderOtherName || 'Lender',
+      rateType: rateTypeLabel,
+      currentRatePct: row.currentRate ?? 0,
+      rateEndsAt: row.rateEndsAt ? String(row.rateEndsAt).slice(0, 10) : '',
+      balance: row.balance != null ? Number(row.balance) : 0,
+      adviser: adviserName,
+      source: sourceLabel,
+      status: statusLabel,
+      skipped: row.workflowStatus === 'DISMISSED',
+    };
+  }
+
+  function mapProtectionPolicyToProto(p: ProtectionPolicy) {
+    const clientObj = p.client;
+    const fallbackClient = clientsDataRef.current.find((cl) => cl.id === p.clientId);
+    const clientName = clientObj
+      ? formatClientName({
+          clientType: (clientObj.clientType as ClientSummary['clientType']) ?? 'INDIVIDUAL',
+          companyName: clientObj.companyName,
+          firstName: clientObj.firstName,
+          lastName: clientObj.lastName,
+        })
+      : fallbackClient
+        ? formatClientName(fallbackClient)
+        : 'Client';
+    return {
+      id: p.id,
+      clientId: p.clientId,
+      clientName,
+      caseId: p.caseId ?? null,
+      caseRef: p.case?.referenceNumber ?? null,
+      type: p.type,
+      otherTypeName: p.otherTypeName ?? '',
+      provider: p.provider ?? '',
+      policyNumber: p.policyNumber ?? '',
+      coverAmount: p.coverAmount,
+      monthlyPremium: p.monthlyPremium,
+      termYears: p.termYears,
+      status: p.status,
+      businessDoneAt: p.businessDoneAt ? String(p.businessDoneAt).slice(0, 10) : null,
+      adviserName: p.assignedMember
+        ? `${p.assignedMember.firstName} ${p.assignedMember.lastName}`.trim()
+        : '—',
+      notes: p.notes ?? '',
+      createdAt: String(p.createdAt),
+      updatedAt: String(p.updatedAt),
+    };
+  }
+
+  async function refreshLiveFeatureStores(idoc?: Document | null) {
+    if (!isPersonalDashboard) return;
+    const doc = idoc ?? iframeRef.current?.contentDocument;
+    const iwin = doc?.defaultView as
+      | (Window & {
+          koSetLiveFeesSummary?: (summary: unknown) => void;
+          koSetLiveRateEnds?: (rows: unknown[]) => void;
+          koSetLiveProtectionPolicies?: (rows: unknown[]) => void;
+        })
+      | null
+      | undefined;
+    if (!iwin) return;
+    try {
+      const token = await getCachedSessionToken(() => getTokenRef.current());
+      if (!token) return;
+      const canFees = bootstrapData?.data.org?.role !== 'VIEWER';
+      const [rateRes, protRes, feesRes] = await Promise.all([
+        rateEndsApi.listWorklist(token, { page: 1, perPage: 100 }).catch(() => null),
+        protectionApi.list(token, { perPage: 100 }).catch(() => null),
+        canFees ? feesApi.summary(token).catch(() => null) : Promise.resolve(null),
+      ]);
+      if (rateRes?.data) {
+        iwin.koSetLiveRateEnds?.(rateRes.data.map(mapRateEndToProto));
+      }
+      if (protRes?.data) {
+        iwin.koSetLiveProtectionPolicies?.(protRes.data.map(mapProtectionPolicyToProto));
+      }
+      if (feesRes?.data) {
+        iwin.koSetLiveFeesSummary?.(feesRes.data);
+      }
+    } catch {
+      // Best-effort sync; UI renders clean empty defaults.
+    }
+  }
   // Cache opened case detail for cross-tab message sync.
   const caseDetailRef = useRef<
     Record<
@@ -1393,8 +1583,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       params.set('tab', demoTabToIframeParam(activeTab));
       if (isMockDemo) params.set('userName', 'Alex');
     }
-    // Bust CDN/browser cache of the static prototype after UI-only HTML changes.
-    params.set('v', 'prd24-rate-end-4');
+    // Bust CDN/browser cache of the static prototype after live-bridge HTML changes.
+    params.set('v', 'prd-live-wired-1');
     return `/live-demo-prototype-v2a.html?${params}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- personal src intentionally ignores activeTab
   }, [isPersonalDashboard ? 'overview' : activeTab, overviewReady, isPersonalDashboard, isMockDemo]);
@@ -1963,7 +2153,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           }
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const iwin = iframeRef.current?.contentWindow as any;
-          if (iwin) hookAiReportHandlers(iwin);
+          if (iwin) {
+            hookAiReportHandlers(iwin);
+            hookLiveFeatureHandlers(iwin);
+          }
 
           if (extras.paintAi) {
             if (!hasAiReportsRef.current) {
@@ -1983,7 +2176,6 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         };
 
         const postCaseDetail = (caseRow: Case | CaseSummary) => {
-          const storedProperty = readCaseProperty(caseRow.id);
           const factFind = 'factFind' in caseRow ? caseRow.factFind : null;
           const propertyDetails =
             factFind && typeof factFind.propertyDetails === 'object' && factFind.propertyDetails
@@ -2002,15 +2194,16 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               type: 'ko:case-detail',
               case: {
                 ...caseRow,
+                ...('existingProduct' in caseRow && caseRow.existingProduct
+                  ? { existingProduct: existingProductInputToDraft(caseRow.existingProduct) }
+                  : {}),
                 propertyAddress: {
                   postcode:
-                    storedProperty?.postcode ||
                     ('property' in caseRow ? caseRow.property?.postcode : '') ||
                     propertyDetails?.postcode ||
                     currentAddress?.postcode ||
                     '',
                   addressLine1:
-                    storedProperty?.line1 ||
                     propertyDetails?.addressLine1 ||
                     propertyDetails?.line1 ||
                     currentAddress?.line1 ||
@@ -2161,6 +2354,20 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               return result;
             })
             .catch(() => null);
+          const feesPromise =
+            bootstrapData?.data.org?.role !== 'VIEWER'
+              ? feesApi.listForCase(token, openedCaseId).catch(() => null)
+              : Promise.resolve(null);
+
+          void feesPromise.then((feesRes) => {
+            if (!feesRes?.data) return;
+            liveCaseFeesRef.current[openedCaseId] = feesRes.data.fees;
+            const iwinFees = iframeRef.current?.contentWindow as
+              | (Window & { koSetLiveCaseFees?: (cid: string, payload: unknown) => void })
+              | null
+              | undefined;
+            iwinFees?.koSetLiveCaseFees?.(openedCaseId, feesRes.data);
+          });
 
           void docsPromise.then((docsResult) => {
             if (activeCaseIdRef.current !== openedCaseId || !docsResult) return;
@@ -2275,7 +2482,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             applicantMode?: 'single' | 'joint';
             existingProduct?: ExistingProductDraft | null;
           };
-          // Only pass CreateCaseSchema fields — existingProduct is FE-persisted until BE BR-1.
+          const liveExistingProduct =
+            extra.type === 'PRODUCT_TRANSFER' && extra.existingProduct?.lender
+              ? draftToExistingProductInput(extra.existingProduct)
+              : undefined;
           const result = await createCase({
             clientId: extra.clientId,
             type: extra.type,
@@ -2283,26 +2493,29 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             loanAmount: extra.loanAmount,
             termYears: extra.termYears,
             ...(extra.postcode ? { postcode: extra.postcode } : {}),
+            ...(liveExistingProduct ? { existingProduct: liveExistingProduct } : {}),
           });
           const created = result.data;
-          if (extra.type === 'PRODUCT_TRANSFER' && extra.existingProduct?.lender) {
-            writeExistingProduct(created.id, extra.existingProduct);
+          if (liveExistingProduct) {
+            const idoc = iframeRef.current?.contentDocument;
+            if (idoc) void refreshLiveFeatureStores(idoc);
           }
           if (extra.postcode || extra.applicantMode) {
-            if (extra.postcode) {
-              upsertCaseProperty({
-                id: created.id,
-                clientId: created.clientId,
-                caseId: created.id,
-                postcode: extra.postcode,
-                line1: extra.addressLine1,
-                value: extra.propertyValue != null ? String(extra.propertyValue) : undefined,
-              });
-            }
             void (async () => {
               try {
                 const token = await getCachedSessionToken(getToken);
                 if (!token) return;
+                if (extra.postcode && created.clientId) {
+                  const prop = await clientsApi
+                    .createProperty(token, created.clientId, {
+                      postcode: extra.postcode,
+                      ...(extra.addressLine1 ? { address: { line1: extra.addressLine1 } } : {}),
+                    })
+                    .catch(() => null);
+                  if (prop?.data?.id) {
+                    await casesApi.update(token, created.id, { propertyId: prop.data.id }).catch(() => null);
+                  }
+                }
                 await casesApi.upsertFactFind(token, created.id, {
                   ...(extra.postcode
                     ? {
@@ -2446,9 +2659,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           const updated = await casesApi.update(token, String(data.caseId), {
             [field]: iso,
           });
-          const draft = readCaseOpsDraft(String(data.caseId));
-          draft[field] = isoToDateInput(updated.data[field]) || (iso ? raw.trim().slice(0, 10) : '');
-          writeCaseOpsDraft(String(data.caseId), draft);
+          const savedVal = isoToDateInput(updated.data[field]);
           applyUpdatedCaseToCache(queryClient, updated.data);
           pushOpenCaseDetail(updated.data);
           void queryClient.invalidateQueries({ queryKey: dashboardBootstrapQueryKey });
@@ -2456,7 +2667,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           if (idoc) paintRadarCards(idoc);
           replyDates({
             success: true,
-            value: draft[field] || null,
+            value: savedVal || null,
             case: updated.data,
           });
         } catch (err) {
@@ -2649,9 +2860,14 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           const openId = String(data.caseId);
           const snap = caseDetailRef.current[openId];
           if (snap?.selectedLender || snap?.selectedProduct) {
-            forceStale(openId, 'Facts changed since this product was selected.');
-            const idoc = iframeRef.current?.contentDocument;
-            if (idoc) paintStaleBanner(idoc, openId);
+            try {
+              const fresh = await casesApi.get(token, openId);
+              applyUpdatedCaseToCache(queryClient, fresh.data);
+              const idoc = iframeRef.current?.contentDocument;
+              if (idoc) paintStaleBanner(idoc, openId, fresh.data);
+            } catch {
+              // Best-effort stale banner refresh.
+            }
           }
 
           // After final submit, refresh case detail so the rail opens on Research.
@@ -3878,21 +4094,27 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
 
   function pushOpenCaseDetail(caseRow: Case | CaseSummary) {
     applyUpdatedCaseToCache(queryClient, caseRow);
+    const normalized =
+      'existingProduct' in caseRow && caseRow.existingProduct
+        ? { ...caseRow, existingProduct: existingProductInputToDraft(caseRow.existingProduct) }
+        : caseRow;
     iframeRef.current?.contentWindow?.postMessage(
-      { type: 'ko:case-detail', case: caseRow },
+      { type: 'ko:case-detail', case: normalized },
       window.location.origin,
     );
   }
 
-  function paintStaleBanner(idoc: Document, caseId: string, caseRow?: Case) {
+  function paintStaleBanner(
+    idoc: Document,
+    caseId: string,
+    caseRow?: { recommendationStaleAt?: string | null; recommendationStaleReason?: string | null },
+  ) {
     const root = idoc.querySelector(`#caseview-overview-${caseId}`);
     if (!root) return;
     root.querySelectorAll('.ko-stale-banner').forEach((el) => el.remove());
-    const rec = readStale(caseId);
-    const apiReason = caseRow?.recommendationStaleReason;
-    const stale = Boolean(caseRow?.recommendationStaleAt) || Boolean(rec?.stale);
-    if (!stale) return;
-    const reason = apiReason || rec?.reason || 'Facts changed since this product was selected.';
+    if (!caseRow?.recommendationStaleAt) return;
+    const reason =
+      caseRow.recommendationStaleReason || 'Facts changed since this product was selected.';
     const banner = idoc.createElement('div');
     banner.className = 'ko-stale-banner';
     banner.innerHTML = `<p>${reason}</p><button type="button" class="ko-acc-btn" data-ko-review-products>Review products</button>`;
@@ -3924,13 +4146,13 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     const offers = radarCaseIds(ids, 'offers14', (id) => {
       const row = casesDataRef.current.find((c) => c.id === id);
       return {
-        offerExpiresAt: row?.offerExpiresAt ?? readCaseOpsDraft(id).offerExpiresAt,
+        offerExpiresAt: row?.offerExpiresAt,
       };
     });
     const rates = radarCaseIds(ids, 'rates90', (id) => {
       const row = casesDataRef.current.find((c) => c.id === id);
       return {
-        initialRateEndsAt: row?.initialRateEndsAt ?? readCaseOpsDraft(id).initialRateEndsAt,
+        initialRateEndsAt: row?.initialRateEndsAt,
       };
     });
     const bootstrap = queryClient.getQueryData<ApiSuccessResponse<DashboardBootstrapPayload>>(
@@ -4013,8 +4235,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   }
 
   function paintOutstandingRequests(idoc: Document, caseId: string, apiLabels?: string[]) {
-    const local = listInfoRequests(caseId).filter((r) => r.outstanding).map((r) => r.label);
-    const open = [...new Set([...(apiLabels ?? []), ...local])].filter(Boolean);
+    const cached = queryClient.getQueryData<ApiSuccessResponse<Case>>(['cases', caseId]);
+    const fromCase = cached?.data?.infoRequests?.map((item) => item.documentType || 'document') ?? [];
+    const open = [...new Set([...(apiLabels ?? []), ...fromCase])].filter(Boolean);
     const hosts = [
       idoc.querySelector(`#caseview-compliance-${caseId} .cd-comp-card`),
       idoc.querySelector(`#caseview-docs-${caseId}`),
@@ -4039,10 +4262,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       documentType && allowed.includes(documentType as DocumentType)
         ? (documentType as DocumentType)
         : 'OTHER';
-    addInfoRequest(caseId, { label, body, documentType: mapped });
     const idoc = iframeRef.current?.contentDocument;
     if (idoc) {
-      paintOutstandingRequests(idoc, caseId);
       const tabBtn = idoc.querySelector<HTMLElement>(`.cd-tab[onclick*="msgs-${caseId}"]`);
       tabBtn?.click();
       const input = idoc.querySelector<HTMLInputElement>(
@@ -4054,7 +4275,15 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       const token = await getCachedSessionToken(() => getTokenRef.current());
       if (!token) return;
       await casesApi.createInfoRequest(token, caseId, { documentType: mapped, body });
-      if (idoc) paintOutstandingRequests(idoc, caseId);
+      const fresh = await casesApi.get(token, caseId).catch(() => null);
+      if (fresh?.data) queryClient.setQueryData(['cases', caseId], fresh);
+      if (idoc) {
+        paintOutstandingRequests(
+          idoc,
+          caseId,
+          fresh?.data?.infoRequests?.map((item) => item.documentType || 'document'),
+        );
+      }
     } catch {
       try {
         if (!hasMessagesRef.current) return;
@@ -4198,12 +4427,6 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               caseDetailRef.current[caseId].selectedLender = lender || undefined;
             }
             paintOverviewLenderRow(idoc, caseId, lender || updated.data.selectedLender);
-            markFactsStale(caseId, {
-              loanAmount: loanRaw ? Number(loanRaw) : updated.data.loanAmount,
-              propertyValue: valueRaw ? Number(valueRaw) : updated.data.propertyValue,
-              termYears: termRaw ? Number(termRaw) : updated.data.termYears,
-            });
-            await new Promise((resolve) => window.setTimeout(resolve, 180));
             try {
               const fresh = await casesApi.get(t, caseId);
               paintStaleBanner(idoc, caseId, fresh.data);
@@ -4222,31 +4445,27 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       }
 
       if (propertyHost) {
-        const stored = readCaseProperty(caseId);
-        let homes = listClientProperties(row.clientId ?? '');
+        let homes: Array<{ id: string; postcode: string; line1?: string }> = [];
         try {
           if (row.clientId) {
             const listed = await clientsApi.listProperties(token, row.clientId);
             if (listed.data?.length) {
               homes = listed.data.map((home) => ({
                 id: home.id,
-                clientId: home.clientId,
-                caseId,
                 postcode: home.postcode,
                 line1:
                   home.address && typeof home.address === 'object' && 'line1' in home.address
                     ? String((home.address as { line1?: string }).line1 ?? '')
                     : undefined,
-                value: home.currentValue != null ? String(home.currentValue) : undefined,
               }));
             }
           }
         } catch {
-          // Local property list still paints if the properties endpoint is down.
+          homes = [];
         }
         const summary = formatPropertySummary(row.factFind);
-        const postcode = row.property?.postcode || stored?.postcode || '';
-        const line1 = stored?.line1 || '';
+        const postcode = row.property?.postcode || '';
+        const line1 = summary.address !== 'Not recorded yet' ? summary.address : '';
         const list =
           homes.length === 0
             ? `<p class="ko-acc-muted">No property on this client yet.</p>`
@@ -4260,7 +4479,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           ${list}
           <div class="ko-acc-grid">
             ${fieldHtml('ko-ov-postcode', 'Postcode', 'text', esc(postcode), 'autocomplete="postal-code" placeholder="SW1A 2AA"')}
-            ${fieldHtml('ko-ov-line1', 'Address line', 'text', esc(line1 || (summary.address !== 'Not recorded yet' ? summary.address : '')), 'placeholder="Optional"')}
+            ${fieldHtml('ko-ov-line1', 'Address line', 'text', esc(line1), 'placeholder="Optional"')}
             <label class="ko-acc-field">Recorded type<input value="${esc(summary.type)}" readonly /></label>
             <label class="ko-acc-field">Recorded value<input value="${esc(summary.value)}" readonly /></label>
           </div>
@@ -4277,18 +4496,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             if (status) status.textContent = 'Postcode is required.';
             return;
           }
-          upsertCaseProperty({
-            id: caseId,
-            clientId: row.clientId ?? '',
-            caseId,
-            postcode: pc,
-            line1: line,
-            value: summary.value !== '—' ? summary.value : undefined,
-          });
-          if (status) status.textContent = 'Saved on this device.';
+          if (status) status.textContent = 'Saving…';
           try {
             const t = await getCachedSessionToken(() => getTokenRef.current());
-            if (!t) return;
+            if (!t) throw new Error('Not authenticated');
             if (row.clientId) {
               const created = await clientsApi.createProperty(t, row.clientId, {
                 postcode: pc,
@@ -4302,27 +4513,26 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               });
             }
             if (status) status.textContent = 'Saved.';
-          } catch {
-            if (status) status.textContent = 'Saved on this device.';
+          } catch (err) {
+            if (status) {
+              status.textContent = formatApiError(err, { fallback: 'Could not save property.' });
+            }
           }
         });
       }
 
-      const localDraft = readCaseOpsDraft(caseId);
       const draft: CaseOpsDraft = {
-        ...localDraft,
-        aipAt: isoToDateInput(row.aipAt) || localDraft.aipAt,
-        submittedAt: isoToDateInput(row.submittedAt) || localDraft.submittedAt,
-        offerIssuedAt: isoToDateInput(row.offerIssuedAt) || localDraft.offerIssuedAt,
-        offerExpiresAt: isoToDateInput(row.offerExpiresAt) || localDraft.offerExpiresAt,
-        exchangeAt: isoToDateInput(row.exchangeAt) || localDraft.exchangeAt,
-        completionAt: isoToDateInput(row.completionAt) || localDraft.completionAt,
-        rateType: row.rateType || localDraft.rateType,
-        monthlyPayment:
-          row.monthlyPayment != null ? String(row.monthlyPayment) : localDraft.monthlyPayment,
-        initialRateEndsAt: isoToDateInput(row.initialRateEndsAt) || localDraft.initialRateEndsAt,
-        chargeType: row.chargeType || localDraft.chargeType,
-        isOffset: row.isOffset ?? localDraft.isOffset,
+        aipAt: isoToDateInput(row.aipAt),
+        submittedAt: isoToDateInput(row.submittedAt),
+        offerIssuedAt: isoToDateInput(row.offerIssuedAt),
+        offerExpiresAt: isoToDateInput(row.offerExpiresAt),
+        exchangeAt: isoToDateInput(row.exchangeAt),
+        completionAt: isoToDateInput(row.completionAt),
+        rateType: row.rateType ?? '',
+        monthlyPayment: row.monthlyPayment != null ? String(row.monthlyPayment) : '',
+        initialRateEndsAt: isoToDateInput(row.initialRateEndsAt),
+        chargeType: row.chargeType ?? '',
+        isOffset: row.isOffset ?? false,
       };
       const dateFields: Array<[keyof CaseOpsDraft, string, string]> = [
         ['aipAt', 'AIP', 'date'],
@@ -4375,7 +4585,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       const saveOps = (scope: HTMLElement | null, statusSel: string) => {
         if (!scope) return;
         scope.querySelector('button')?.addEventListener('click', () => {
-          const current = readCaseOpsDraft(caseId);
+          const current: CaseOpsDraft = { ...draft };
           scope.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-ko-ops]').forEach((el) => {
             const key = el.getAttribute('data-ko-ops') as keyof CaseOpsDraft;
             if (!key) return;
@@ -4385,15 +4595,14 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               current[key] = el.value as never;
             }
           });
-          writeCaseOpsDraft(caseId, current);
+          Object.assign(draft, current);
           const status = scope.querySelector<HTMLElement>(statusSel);
-          if (status) status.textContent = 'Saved on this device.';
-          paintRadarCards(idoc);
+          if (status) status.textContent = 'Saving…';
           void (async () => {
             try {
               const auth = await getCachedSessionToken(() => getTokenRef.current());
-              if (!auth) return;
-              await casesApi.update(auth, caseId, {
+              if (!auth) throw new Error('Not authenticated');
+              const updated = await casesApi.update(auth, caseId, {
                 aipAt: dateInputToIso(current.aipAt ?? ''),
                 submittedAt: dateInputToIso(current.submittedAt ?? ''),
                 offerIssuedAt: dateInputToIso(current.offerIssuedAt ?? ''),
@@ -4406,10 +4615,14 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                 chargeType: current.chargeType?.trim() || null,
                 isOffset: Boolean(current.isOffset),
               });
+              applyUpdatedCaseToCache(queryClient, updated.data);
+              paintRadarCards(idoc);
               if (status) status.textContent = 'Saved.';
               void queryClient.invalidateQueries({ queryKey: dashboardBootstrapQueryKey });
-            } catch {
-              // Dates remain on this device if PATCH is rejected.
+            } catch (err) {
+              if (status) {
+                status.textContent = formatApiError(err, { fallback: 'Could not save.' });
+              }
             }
           })();
         });
@@ -4845,10 +5058,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         const isPt =
           caseRes.data.type === 'PRODUCT_TRANSFER' ||
           mountTarget.getAttribute('data-ko-pt-research') === '1';
-        const existingProduct = readExistingProduct(caseId);
-        const ready = isPt
-          ? products.length >= 1 && selectedCount >= 1
-          : products.length >= 3 && selectedCount >= 1;
+        const existingProduct = existingProductInputToDraft(caseRes.data.existingProduct);
+        const ready = products.length >= 1 && selectedCount >= 1;
 
         caseDetailRef.current[caseId] = {
           ...caseDetailRef.current[caseId],
@@ -4885,8 +5096,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               ]
             : [
                 {
-                  ok: products.length >= 3,
-                  label: `At least 3 products recorded (${products.length}/3)`,
+                  ok: products.length >= 1,
+                  label: `At least 1 lender product recorded (${products.length})`,
                 },
                 {
                   ok: selectedCount >= 1,
@@ -4910,7 +5121,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         const selectedProduct = products.find((p) => p.isSelected) ?? products[0];
         const rows =
           products.length === 0
-            ? `<p style="margin:0 0 12px;font-size:13px;color:#a1a1aa">No products recorded yet. Add at least 3 before advancing past Research.</p>`
+            ? `<p style="margin:0 0 12px;font-size:13px;color:#a1a1aa">No products recorded yet. Add at least 1 product before advancing past Research.</p>`
             : `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">${products
                 .map((p) => renderProductRow(p, esc))
                 .join('')}</div>`;
@@ -5196,15 +5407,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               if (!t) throw new Error('Not authenticated');
               await casesApi.updateProduct(t, caseId, productId, { isSelected: true });
               const selected = products.find((p) => p.id === productId);
-              const snapshot = {
-                loanAmount: caseRes.data.loanAmount,
-                propertyValue: caseRes.data.propertyValue,
-                termYears: caseRes.data.termYears,
-                lender: selected?.lenderName,
-                product: selected?.productName,
-              };
-              const wasStale = Boolean(readStale(caseId)?.stale);
-              clearStale(caseId, snapshot);
+              const wasStale = Boolean(caseRes.data.recommendationStaleAt);
               if (wasStale) {
                 const amendBody = `[amend] Re-selected ${selected?.lenderName ?? 'lender'} ${selected?.productName ?? ''}`.trim();
                 try {
@@ -5218,15 +5421,13 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                 } catch {
                   // Selection still saved; note is best-effort.
                 }
-              } else {
-                markRecommendationSnapshot(caseId, snapshot);
               }
               await refresh();
               try {
                 const fresh = await casesApi.get(t, caseId);
                 paintStaleBanner(panel.ownerDocument, caseId, fresh.data);
               } catch {
-                paintStaleBanner(panel.ownerDocument, caseId);
+                paintStaleBanner(panel.ownerDocument, caseId, caseRes.data);
               }
             } catch (err) {
               setStatus(formatApiError(err, { fallback: 'Could not select product.' }), '#DC2626');
@@ -5296,27 +5497,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                 ...payload,
                 isSelected: true,
               });
-              writeProductExtras(selectedProduct.id, {
-                productType,
-                initialTermMonths: termMonthsRaw,
-                ercSummary,
-              });
             } else {
-              const created = await casesApi.createProduct(t, caseId, payload);
-              writeProductExtras(created.data.id, {
-                productType,
-                initialTermMonths: termMonthsRaw,
-                ercSummary,
-              });
-            }
-            if (isSelected || isPt) {
-              markRecommendationSnapshot(caseId, {
-                loanAmount: caseRes.data.loanAmount,
-                propertyValue: caseRes.data.propertyValue,
-                termYears: caseRes.data.termYears,
-                lender,
-                product: productName,
-              });
+              await casesApi.createProduct(t, caseId, payload);
             }
             await refresh();
           } catch (err) {
@@ -5336,13 +5518,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   }
 
   function renderProductRow(p: ProductConsidered, esc: (s: string) => string) {
-    const extras = readProductExtras(p.id);
     const extraBits = [
-      p.productType || extras?.productType,
-      (p.initialTermMonths != null ? String(p.initialTermMonths) : extras?.initialTermMonths)
-        ? `${p.initialTermMonths ?? extras?.initialTermMonths} mo`
-        : '',
-      p.ercSummary || extras?.ercSummary,
+      p.productType,
+      p.initialTermMonths != null ? `${p.initialTermMonths} mo` : '',
+      p.ercSummary,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -5398,14 +5577,6 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     { key: 'selfemployed', label: 'Self employed', wide: true },
   ];
 
-  const CD_AI_DATA_SOURCES = [
-    'Fact-Find Complete',
-    'Income verified',
-    'Products considered',
-    'Product selected',
-    'Products considered',
-  ];
-
   // ── Render a real AI suitability report into the iframe's AI Report tab ───────
   const TEMPLATE_LABELS: Record<string, string> = {
     BTL: 'Buy-to-Let', FTB: 'First-Time Buyer', REMORTGAGE: 'Remortgage',
@@ -5442,6 +5613,265 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     };
     // Section regen is handled via parent capture listener (.ko-ai-regen-btn).
     iwin.regenerateCaseReportSection = () => {};
+  }
+
+  function hookLiveFeatureHandlers(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    iwin: Window & Record<string, any>,
+  ) {
+    if (!isPersonalDashboard) return;
+
+    iwin.koRequestCaseFees = async (caseId: string) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return;
+        const res = await feesApi.listForCase(token, caseId);
+        if (res.data) {
+          liveCaseFeesRef.current[caseId] = res.data.fees;
+          iwin.koSetLiveCaseFees?.(caseId, res.data);
+        }
+      } catch {
+        // Ignore if viewer/forbidden
+      }
+    };
+
+    iwin.koSyncCaseFees = async (
+      caseId: string,
+      payload: {
+        brokerLines?: Array<{
+          id?: string;
+          expected: number;
+          received: number;
+          status: FeeStatus;
+          receivedAt?: string;
+        }>;
+        procLines?: Array<{
+          id?: string;
+          basis: FeeBasis;
+          pct: number;
+          fixed: number;
+          received: number;
+          status: FeeStatus;
+        }>;
+      },
+    ) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return;
+        const tasks: Array<Promise<unknown>> = [];
+        for (const b of payload.brokerLines ?? []) {
+          const exp = Math.max(0, Number(b.expected) || 0);
+          const rec = Math.max(0, Number(b.received) || 0);
+          const st: FeeStatus = b.status || 'NOT_RECEIVED';
+          const recDate = b.receivedAt || undefined;
+          if (b.id) {
+            tasks.push(
+              feesApi.updateForCase(token, caseId, b.id, {
+                basis: 'FIXED',
+                amountExpected: exp.toFixed(2),
+                amountReceived: rec.toFixed(2),
+                status: st,
+                receivedAt: recDate ?? null,
+              }),
+            );
+          } else if (exp > 0 || rec > 0) {
+            tasks.push(
+              feesApi.createForCase(token, caseId, {
+                feeKind: 'BROKER_FEE',
+                basis: 'FIXED',
+                amountExpected: exp.toFixed(2),
+                amountReceived: rec.toFixed(2),
+                status: st,
+                ...(recDate ? { receivedAt: recDate } : {}),
+              }),
+            );
+          }
+        }
+        for (const p of payload.procLines ?? []) {
+          const basis: FeeBasis = p.basis === 'PERCENT_OF_LOAN' ? 'PERCENT_OF_LOAN' : 'FIXED';
+          const pct = Math.max(0, Number(p.pct) || 0);
+          const fixed = Math.max(0, Number(p.fixed) || 0);
+          const rec = Math.max(0, Number(p.received) || 0);
+          const st: FeeStatus = p.status || 'NOT_RECEIVED';
+          if (p.id) {
+            tasks.push(
+              feesApi.updateForCase(token, caseId, p.id, {
+                basis,
+                ...(basis === 'FIXED'
+                  ? { amountExpected: fixed.toFixed(2), percent: null }
+                  : { percent: pct.toFixed(4) }),
+                amountReceived: rec.toFixed(2),
+                status: st,
+              }),
+            );
+          } else if ((basis === 'FIXED' && fixed > 0) || (basis === 'PERCENT_OF_LOAN' && pct > 0) || rec > 0) {
+            tasks.push(
+              feesApi.createForCase(token, caseId, {
+                feeKind: 'PROC_FEE',
+                basis,
+                ...(basis === 'FIXED'
+                  ? { amountExpected: fixed.toFixed(2) }
+                  : { percent: pct.toFixed(4) }),
+                amountReceived: rec.toFixed(2),
+                status: st,
+              }),
+            );
+          }
+        }
+        if (tasks.length === 0) return;
+        await Promise.all(tasks);
+        const [caseFeesRes, summaryRes] = await Promise.all([
+          feesApi.listForCase(token, caseId).catch(() => null),
+          feesApi.summary(token).catch(() => null),
+        ]);
+        if (caseFeesRes?.data) {
+          liveCaseFeesRef.current[caseId] = caseFeesRes.data.fees;
+          iwin.koSetLiveCaseFees?.(caseId, caseFeesRes.data);
+        }
+        if (summaryRes?.data) {
+          iwin.koSetLiveFeesSummary?.(summaryRes.data);
+        }
+      } catch {
+        // Keep optimistic UI totals if transient error occurs
+      }
+    };
+
+    iwin.koDeleteCaseFeeAction = async (caseId: string, feeId: string) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return;
+        await feesApi.deleteForCase(token, caseId, feeId);
+        const [caseFeesRes, summaryRes] = await Promise.all([
+          feesApi.listForCase(token, caseId).catch(() => null),
+          feesApi.summary(token).catch(() => null),
+        ]);
+        if (caseFeesRes?.data) {
+          liveCaseFeesRef.current[caseId] = caseFeesRes.data.fees;
+          iwin.koSetLiveCaseFees?.(caseId, caseFeesRes.data);
+        }
+        if (summaryRes?.data) {
+          iwin.koSetLiveFeesSummary?.(summaryRes.data);
+        }
+      } catch {
+        // Ignore if already deleted
+      }
+    };
+
+    iwin.koSaveProtectionAction = async (
+      editId: string | null,
+      draft: {
+        clientId: string;
+        caseId?: string | null;
+        type: ProtectionType;
+        otherTypeName?: string;
+        provider?: string;
+        policyNumber?: string;
+        coverAmount?: number | null;
+        monthlyPremium?: number | null;
+        termYears?: number | null;
+        status: ProtectionStatus;
+        businessDoneAt?: string | null;
+        notes?: string;
+      },
+    ) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return;
+        const baseFields = {
+          caseId: draft.caseId || null,
+          type: draft.type,
+          otherTypeName: draft.type === 'OTHER' ? draft.otherTypeName?.trim() || null : null,
+          provider: draft.provider?.trim() || null,
+          policyNumber: draft.policyNumber?.trim() || null,
+          coverAmount: draft.coverAmount ?? null,
+          monthlyPremium: draft.monthlyPremium ?? null,
+          termYears: draft.termYears ?? null,
+          status: draft.status,
+          businessDoneAt: draft.businessDoneAt || null,
+          notes: draft.notes?.trim() || null,
+        };
+        if (editId) {
+          await protectionApi.update(token, editId, baseFields);
+        } else {
+          await protectionApi.create(token, { clientId: draft.clientId, ...baseFields });
+        }
+        const protRes = await protectionApi.list(token, { perPage: 100 });
+        iwin.koSetLiveProtectionPolicies?.((protRes.data ?? []).map(mapProtectionPolicyToProto));
+      } catch {
+        // Refresh from DB even on partial failure so UI reflects server state
+        await refreshLiveFeatureStores(iframeRef.current?.contentDocument);
+      }
+    };
+
+    iwin.koDeleteProtectionAction = async (id: string) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return;
+        await protectionApi.delete(token, id);
+        const protRes = await protectionApi.list(token, { perPage: 100 });
+        iwin.koSetLiveProtectionPolicies?.((protRes.data ?? []).map(mapProtectionPolicyToProto));
+      } catch {
+        await refreshLiveFeatureStores(iframeRef.current?.contentDocument);
+      }
+    };
+
+    const runPlatformDip = async (
+      caseId: string,
+      options: {
+        deliver?: boolean;
+        assumedRatePct?: number;
+        validityDays?: number;
+        incomeMultiple?: number;
+      },
+    ) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return { ok: false, error: 'Authentication required' };
+        const res = await casesApi.generatePlatformDip(token, caseId, options);
+        const [docsRes, tlRes] = await Promise.all([
+          documentsApi.list(token, { caseId, page: 1, perPage: 100 }).catch(() => null),
+          casesApi.timeline(token, caseId).catch(() => null),
+        ]);
+        const docNow = iframeRef.current?.contentDocument;
+        if (docNow && docsRes?.data) renderDocsTable(docNow, docsRes.data, caseId);
+        if (docNow && tlRes?.data) renderTimelineTrack(docNow, tlRes.data);
+        return {
+          ok: true,
+          documentName: res.data.documentName,
+          storageUrl: res.data.storageUrl,
+          sent: res.data.sent,
+          snapshot: res.data.snapshot,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: formatApiError(err, { fallback: 'Platform DIP request failed.' }),
+        };
+      }
+    };
+
+    iwin.koGeneratePlatformDipAction = (
+      caseId: string,
+      options: { assumedRatePct?: number; validityDays?: number; incomeMultiple?: number },
+    ) => runPlatformDip(caseId, { ...options, deliver: false });
+
+    iwin.koSendPlatformDipAction = (
+      caseId: string,
+      options: { assumedRatePct?: number; validityDays?: number; incomeMultiple?: number },
+    ) => runPlatformDip(caseId, { ...options, deliver: true });
+
+    iwin.koDismissRateEndAction = async (id: string) => {
+      try {
+        const token = await getCachedSessionToken(() => getTokenRef.current());
+        if (!token) return;
+        await rateEndsApi.updateExistingMortgage(token, id, { workflowStatus: 'DISMISSED' });
+        const rateRes = await rateEndsApi.listWorklist(token, { page: 1, perPage: 100 });
+        iwin.koSetLiveRateEnds?.((rateRes.data ?? []).map(mapRateEndToProto));
+        softInvalidateDashboardLists(queryClient);
+      } catch {
+        await refreshLiveFeatureStores(iframeRef.current?.contentDocument);
+      }
+    };
   }
 
   function renderAiReportPlanLocked(idoc: Document, caseId: string) {
@@ -5540,10 +5970,20 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
       )
       .join('');
 
-    const dsHtml = CD_AI_DATA_SOURCES.map(
-      (label) =>
-        `<div class="cd-rpt-ds-row"><span class="cd-rpt-ds-label">${escHtml(label)}</span><input type="checkbox" class="cd-rpt-ds-check" checked disabled aria-label="${escHtml(label)}"></div>`,
-    ).join('');
+    const cachedCase = queryClient.getQueryData<ApiSuccessResponse<Case>>(['cases', caseId])?.data;
+    const dataSourceChecks = [
+      { label: 'Fact-Find Complete', checked: Boolean(cachedCase?.factFind?.completedAt) },
+      { label: 'Loan & Property Recorded', checked: Boolean(caseSnap?.loanAmount && cachedCase?.propertyValue) },
+      { label: 'Products considered', checked: Boolean(cachedCase?.productsConsidered?.length || caseSnap?.selectedProduct) },
+      { label: 'Product selected', checked: Boolean(caseSnap?.selectedProduct || caseSnap?.selectedLender) },
+      { label: 'Adviser notes recorded', checked: Boolean(caseSnap?.adviserNotes?.trim()) },
+    ];
+    const dsHtml = dataSourceChecks
+      .map(
+        (item) =>
+          `<div class="cd-rpt-ds-row"><span class="cd-rpt-ds-label">${escHtml(item.label)}</span><input type="checkbox" class="cd-rpt-ds-check" ${item.checked ? 'checked' : ''} disabled aria-label="${escHtml(item.label)}"></div>`,
+      )
+      .join('');
 
     const sectionsHtml = sectionEntries
       .map((section, i) => {
@@ -5711,11 +6151,16 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               const token = await getCachedSessionToken(getToken);
               if (!token) return;
               const fresh = await documentsApi.list(token, { caseId: activeCaseId, page: 1, perPage: 100 });
+              const freshCase = await casesApi.get(token, activeCaseId).catch(() => null);
+              if (freshCase?.data) queryClient.setQueryData(['cases', activeCaseId], freshCase);
               const idoc = iframeRef.current?.contentDocument;
               if (idoc) {
                 renderDocsTable(idoc, fresh.data, activeCaseId);
-                fulfilInfoRequests(activeCaseId, doc.documentType);
-                paintOutstandingRequests(idoc, activeCaseId);
+                paintOutstandingRequests(
+                  idoc,
+                  activeCaseId,
+                  freshCase?.data?.infoRequests?.map((item) => item.documentType || 'document'),
+                );
               }
             } catch {
               // Non-critical — table will refresh on next case open.
@@ -6174,10 +6619,14 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                           const iwin = iframeRef.current?.contentWindow as Window & {
                             generateCaseReport?: (id: string) => void;
                           };
-                          if (iwin) hookAiReportHandlers(iwin);
+                          if (iwin) {
+                            hookAiReportHandlers(iwin);
+                            hookLiveFeatureHandlers(iwin);
+                          }
                           if (hasMessagesRef.current) void refreshMessagesHubFromApi(idoc);
                           else renderMessagesHubPlanLocked(idoc);
                           void refreshAiHubFromApi(idoc);
+                          void refreshLiveFeatureStores(idoc);
                         }
                       }
                     }, 0);

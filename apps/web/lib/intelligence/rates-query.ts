@@ -17,12 +17,21 @@ import { BOE_STALE_ALERT_DAYS } from './boe-ingest';
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
-/** Fetch the single most recent valid (non-future, validTo = null) row for a series. */
+/** Temporal validity filter so future-dated closures do not hide active rows. */
+export function buildCurrentPointWhere(seriesId: string, now: Date = new Date()) {
+  return {
+    seriesId,
+    validFrom: { lte: now },
+    OR: [{ validTo: null }, { validTo: { gt: now } }],
+  };
+}
+
+/** Fetch the single most recent currently valid row for a series. */
 async function currentPoint(
   seriesId: string,
 ): Promise<{ value: number; validFrom: Date; retrievedAt: Date } | null> {
   const row = await prisma.rateSeriesPoint.findFirst({
-    where: { seriesId, validTo: null, validFrom: { lte: new Date() } },
+    where: buildCurrentPointWhere(seriesId),
     orderBy: { validFrom: 'desc' },
     select: { value: true, validFrom: true, retrievedAt: true },
   });

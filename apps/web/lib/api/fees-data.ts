@@ -11,6 +11,7 @@ import {
   resolveFeeMoneyAndStatus,
   toCents,
   type FeeSummaryBreakdown,
+  type FeeSummaryCaseRow,
   type FeeTotalsSummary,
 } from '@/lib/cases/fee-math';
 import {
@@ -100,6 +101,7 @@ export interface FeesDataDeps {
       amountReceived: string;
     }>;
     overdueCount: number;
+    caseRows?: FeeSummaryCaseRow[];
   }>;
   invalidateSummaryCache: (orgId: string) => void;
   writeAuditLog: typeof logAuditEvent;
@@ -264,7 +266,7 @@ const defaultDeps: FeesDataDeps = {
       ...(caseAndFilters.length > 0 ? { case: { AND: caseAndFilters } } : {}),
     };
 
-    const [grouped, overdueCount] = await Promise.all([
+    const [grouped, overdueCount, overdueCaseRows] = await Promise.all([
       prisma.caseFee.groupBy({
         by: ['feeKind', 'status', 'caseId'],
         where: baseWhere as never,
@@ -278,21 +280,112 @@ const defaultDeps: FeesDataDeps = {
           dueAt: { lt: now },
         } as never,
       }),
+      prisma.caseFee.findMany({
+        where: {
+          ...baseWhere,
+          caseId: { not: null },
+          status: { in: ['NOT_RECEIVED', 'PARTIALLY_RECEIVED'] },
+          dueAt: { lt: now },
+        } as never,
+        distinct: ['caseId'],
+        select: { caseId: true },
+      }),
     ]);
 
+    const overdueCaseSet = new Set(
+      overdueCaseRows.map((r) => r.caseId).filter((v): v is string => Boolean(v)),
+    );
     const caseIds = Array.from(
       new Set(grouped.map((g) => g.caseId).filter((v): v is string => Boolean(v))),
     );
     const stageMap = new Map<string, CaseStage>();
+    const caseMetaMap = new Map<
+      string,
+      { clientName: string; stage: CaseStage; updatedAtMs: number }
+    >();
     if (caseIds.length > 0) {
-      const caseStages = await prisma.case.findMany({
+      const caseMetaRows = await prisma.case.findMany({
         where: { orgId, id: { in: caseIds } },
-        select: { id: true, stage: true },
+        select: {
+          id: true,
+          stage: true,
+          referenceNumber: true,
+          updatedAt: true,
+          client: {
+            select: {
+              clientType: true,
+              companyName: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+        },
       });
-      for (const c of caseStages) {
-        stageMap.set(c.id, c.stage as CaseStage);
+      for (const c of caseMetaRows) {
+        const stageVal = c.stage as CaseStage;
+        stageMap.set(c.id, stageVal);
+        const clientName =
+          c.client?.clientType === 'COMPANY' && c.client.companyName?.trim()
+            ? c.client.companyName.trim()
+            : `${c.client?.firstName ?? ''} ${c.client?.lastName ?? ''}`.trim() ||
+              c.referenceNumber ||
+              c.id;
+        caseMetaMap.set(c.id, {
+          clientName,
+          stage: stageVal,
+          updatedAtMs: c.updatedAt.getTime(),
+        });
       }
     }
+
+    const perCaseAcc = new Map<
+      string,
+      { broker: bigint; proc: bigint; expected: bigint; received: bigint }
+    >();
+    for (const g of grouped) {
+      if (!g.caseId || g.status === 'WRITTEN_OFF') continue;
+      const exp = toCents(g._sum.amountExpected?.toString() ?? '0.00');
+      const rec = toCents(g._sum.amountReceived?.toString() ?? '0.00');
+      const cur = perCaseAcc.get(g.caseId) ?? {
+        broker: BigInt(0),
+        proc: BigInt(0),
+        expected: BigInt(0),
+        received: BigInt(0),
+      };
+      if (g.feeKind === 'BROKER_FEE') cur.broker += exp;
+      else cur.proc += exp;
+      cur.expected += exp;
+      cur.received += rec;
+      perCaseAcc.set(g.caseId, cur);
+    }
+
+    const caseRows: FeeSummaryCaseRow[] = Array.from(perCaseAcc.entries())
+      .map(([caseId, acc]) => {
+        const meta = caseMetaMap.get(caseId);
+        let status: FeeSummaryCaseRow['status'] = 'NOT_RECEIVED';
+        if (acc.expected > BigInt(0) && acc.received >= acc.expected) {
+          status = 'RECEIVED';
+        } else if (acc.received > BigInt(0)) {
+          status = 'PART_PAID';
+        } else if (overdueCaseSet.has(caseId)) {
+          status = 'OVERDUE';
+        }
+        return {
+          caseId,
+          clientName: meta?.clientName ?? caseId,
+          stage: meta?.stage ?? 'ENQUIRY',
+          brokerFee: centsToString(acc.broker),
+          procFee: centsToString(acc.proc),
+          feesExpected: centsToString(acc.expected),
+          receivedAmount: centsToString(acc.received),
+          status,
+        };
+      })
+      .sort(
+        (a, b) =>
+          (caseMetaMap.get(b.caseId)?.updatedAtMs ?? 0) -
+          (caseMetaMap.get(a.caseId)?.updatedAtMs ?? 0),
+      );
 
     const groups = grouped.map((g) => ({
       feeKind: g.feeKind as FeeKind,
@@ -303,7 +396,7 @@ const defaultDeps: FeesDataDeps = {
       amountReceived: g._sum.amountReceived?.toString() ?? '0.00',
     }));
 
-    return { groups, overdueCount };
+    return { groups, overdueCount, caseRows };
   },
 };
 
@@ -693,7 +786,7 @@ export async function getFeesSummary(
     }
   }
 
-  const { groups, overdueCount } = await deps.querySummaryGroups({
+  const { groups, overdueCount, caseRows } = await deps.querySummaryGroups({
     orgId,
     restrictToAdviserUserId: accessCheck.restrictToAdviserUserId,
     adviser: query.adviser,
@@ -809,6 +902,7 @@ export async function getFeesSummary(
     },
     byStage,
     overdueCount,
+    ...(caseRows ? { cases: caseRows } : {}),
   };
 
   setCachedFeesSummary(cacheKey, summary, undefined, now.getTime());

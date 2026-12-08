@@ -211,6 +211,17 @@ export interface FeeTotalsSummary {
   feeCount: number;
 }
 
+export interface FeeSummaryCaseRow {
+  caseId: string;
+  clientName: string;
+  stage: CaseStage;
+  brokerFee: string;
+  procFee: string;
+  feesExpected: string;
+  receivedAmount: string;
+  status: 'RECEIVED' | 'PART_PAID' | 'NOT_RECEIVED' | 'OVERDUE';
+}
+
 export interface FeeSummaryBreakdown {
   expectedTotal: string;
   receivedTotal: string;
@@ -220,6 +231,7 @@ export interface FeeSummaryBreakdown {
   byStatus: Record<FeeStatus, { count: number; expected: string; received: string }>;
   byStage: Partial<Record<CaseStage, { count: number; expected: string; received: string; outstanding: string }>>;
   overdueCount: number;
+  cases?: FeeSummaryCaseRow[];
 }
 
 export interface FeeSummaryRowInput {

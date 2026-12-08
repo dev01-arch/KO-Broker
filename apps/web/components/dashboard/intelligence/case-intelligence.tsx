@@ -10,7 +10,6 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import type { CaseSummary } from '@/lib/api/client';
-import { readCaseProperty } from '@/lib/cases/prd16-store';
 import { formatApiError, getApiErrorCode, getApiErrorFieldMap } from '@/lib/api/client';
 import type {
   IntelligenceCasePreview,
@@ -181,16 +180,7 @@ export function CaseIntelligence({
       step === 'confirm',
     );
 
-  const preview = useMemo(() => {
-    if (!previewRaw) return previewRaw;
-    if (previewRaw.postcode.present && previewRaw.postcode.value) return previewRaw;
-    const stored = readCaseProperty(previewRaw.caseId);
-    if (!stored?.postcode) return previewRaw;
-    return {
-      ...previewRaw,
-      postcode: { value: stored.postcode, present: true },
-    };
-  }, [previewRaw]);
+  const preview = previewRaw;
 
   const createSnapshot = useCreateIntelligenceSnapshot();
   const copyNotes = useCopyIntelligenceSnapshotToNotes();

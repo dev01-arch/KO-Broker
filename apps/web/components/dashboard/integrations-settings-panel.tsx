@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useClerk, useUser } from '@clerk/nextjs';
+import { useAuth, useClerk, useUser } from '@clerk/nextjs';
 import {
   ArrowLeft,
   AlertTriangle,
@@ -36,12 +36,10 @@ import {
   type IntegrationsDraft,
   type MessagingDraft,
 } from '@/hooks/use-settings';
-import { formatApiError } from '@/lib/api/client';
+import { formatApiError, rateEndsApi, requireAuthToken } from '@/lib/api/client';
 import { useOrgRole } from '@/hooks/use-org';
 import {
   DEFAULT_RATE_END_PREFS,
-  readRateEndPrefs,
-  writeRateEndPrefs,
   type RateEndAlertPrefs,
 } from '@/lib/rate-end/rate-end-store';
 
@@ -157,6 +155,7 @@ export function IntegrationsSettingsPanel({
   const billingNotice =
     billingParam === 'success' || billingParam === 'cancel' ? billingParam : null;
   const sectionParam = searchParams.get('section');
+  const { getToken } = useAuth();
   const { signOut } = useClerk();
   const { user, isLoaded: userLoaded } = useUser();
   const orgRole = useOrgRole();
@@ -196,9 +195,9 @@ export function IntegrationsSettingsPanel({
     emptyIntegrationsDraft(),
   );
   const [messagingDraft, setMessagingDraft] = useState<MessagingDraft>(emptyMessagingDraft());
-  const [rateEndPrefs, setRateEndPrefs] = useState<RateEndAlertPrefs>(() =>
-    typeof window === 'undefined' ? { ...DEFAULT_RATE_END_PREFS } : readRateEndPrefs(),
-  );
+  const [rateEndPrefs, setRateEndPrefs] = useState<RateEndAlertPrefs>(() => ({
+    ...DEFAULT_RATE_END_PREFS,
+  }));
   const [savingRateEndPrefs, setSavingRateEndPrefs] = useState(false);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
@@ -270,8 +269,28 @@ export function IntegrationsSettingsPanel({
   }, [messagingData]);
 
   useEffect(() => {
-    setRateEndPrefs(readRateEndPrefs());
-  }, []);
+    let cancelled = false;
+    async function loadRateEndSettings() {
+      try {
+        const token = await requireAuthToken(getToken);
+        const res = await rateEndsApi.getAlertSettings(token);
+        if (cancelled || !res.data) return;
+        const leadDays = Array.isArray(res.data.leadDays) ? res.data.leadDays : [180, 90, 30];
+        setRateEndPrefs({
+          alert180: leadDays.includes(180),
+          alert90: leadDays.includes(90),
+          alert30: leadDays.includes(30),
+          emailDigest: res.data.emailEnabled !== false,
+        });
+      } catch {
+        // Keep defaults if settings endpoint is temporarily unavailable
+      }
+    }
+    void loadRateEndSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, [getToken]);
 
   // Never block the whole Settings shell — placeholders/cache paint immediately.
   // Section bodies hydrate as queries resolve.
@@ -338,16 +357,35 @@ export function IntegrationsSettingsPanel({
     setError(null);
   }
 
-  function handleSaveRateEndPrefs() {
+  async function handleSaveRateEndPrefs() {
     setSavingRateEndPrefs(true);
     setSaveSuccess(false);
     setError(null);
     try {
-      writeRateEndPrefs(rateEndPrefs);
+      const token = await requireAuthToken(getToken);
+      const leadDays = [
+        rateEndPrefs.alert180 ? 180 : null,
+        rateEndPrefs.alert90 ? 90 : null,
+        rateEndPrefs.alert30 ? 30 : null,
+      ].filter((d): d is number => d !== null);
+      const res = await rateEndsApi.updateAlertSettings(token, {
+        leadDays,
+        emailEnabled: rateEndPrefs.emailDigest,
+      });
+      if (res.data) {
+        setRateEndPrefs({
+          alert180: res.data.leadDays.includes(180),
+          alert90: res.data.leadDays.includes(90),
+          alert30: res.data.leadDays.includes(30),
+          emailDigest: res.data.emailEnabled,
+        });
+      }
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
-    } catch {
-      setError('Failed to save rate-end alert settings. Please try again.');
+    } catch (err) {
+      setError(
+        formatApiError(err, { fallback: 'Failed to save rate-end alert settings. Please try again.' }),
+      );
     } finally {
       setSavingRateEndPrefs(false);
     }

@@ -8,7 +8,7 @@ import {
   type BoEIngestDeps,
 } from './boe-ingest.ts';
 import { BOE_SERIES, buildBoEUrl } from './boe-series.ts';
-import { getIntelFeedStatuses } from './rates-query.ts';
+import { buildCurrentPointWhere, getIntelFeedStatuses } from './rates-query.ts';
 import { toIntelligenceOverview } from '../api/intelligence-adapters.ts';
 
 describe('PRD-27 buildBoEUrl & parseBoEDate', () => {
@@ -264,5 +264,13 @@ describe('PRD-27 runBoEIngest retries, isolation, idempotency & staleness alerts
     });
     assert.equal(overview.ratesStale, true);
     assert.equal(overview.rates[0]?.retrievedAt, '4 Dec 2026');
+  });
+
+  it('allows rows whose validTo is in the future when resolving currentPoint', () => {
+    const now = new Date('2026-12-08T09:00:00Z');
+    const where = buildCurrentPointWhere('IUMBV42', now);
+    assert.equal(where.seriesId, 'IUMBV42');
+    assert.deepEqual(where.validFrom, { lte: now });
+    assert.deepEqual(where.OR, [{ validTo: null }, { validTo: { gt: now } }]);
   });
 });

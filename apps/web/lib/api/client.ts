@@ -2277,6 +2277,16 @@ export interface ExistingMortgageView {
   notes?: string | null;
   daysRemaining?: number | null;
   countdownTone: 'red' | 'amber' | 'normal' | 'none';
+  client?: {
+    id: string;
+    referenceNumber: string;
+    firstName: string;
+    lastName: string;
+    companyName?: string | null;
+    clientType?: string;
+    status?: string;
+    assignedMember?: { id: string; firstName: string; lastName: string } | null;
+  } | null;
   createdAt: string;
   updatedAt: string;
 }

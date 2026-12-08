@@ -346,18 +346,49 @@ const defaultDeps: BoEIngestDeps = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now: () => new Date(),
   deleteFuturePoints: async (cutoff) => {
+    const affected = await prisma.rateSeriesPoint.findMany({
+      where: {
+        OR: [{ validFrom: { gt: cutoff } }, { validTo: { gt: cutoff } }],
+      },
+      distinct: ['seriesId'],
+      select: { seriesId: true },
+    });
     const res = await prisma.rateSeriesPoint.deleteMany({
       where: { validFrom: { gt: cutoff } },
     });
+    // Reopen any latest valid row whose validTo was prematurely closed by a deleted future row.
+    for (const { seriesId } of affected) {
+      const hasOpenRow = await prisma.rateSeriesPoint.findFirst({
+        where: { seriesId, validTo: null },
+        select: { id: true },
+      });
+      if (!hasOpenRow) {
+        const latestValid = await prisma.rateSeriesPoint.findFirst({
+          where: { seriesId, validFrom: { lte: cutoff } },
+          orderBy: { validFrom: 'desc' },
+          select: { id: true },
+        });
+        if (latestValid) {
+          await prisma.rateSeriesPoint.update({
+            where: { id: latestValid.id },
+            data: { validTo: null },
+          });
+        }
+      }
+    }
     return res.count;
   },
-  countCurrentMonthRows: (seriesIds, monthStart) =>
-    prisma.rateSeriesPoint.count({
+  countCurrentMonthRows: async (seriesIds, monthStart) => {
+    const rows = await prisma.rateSeriesPoint.findMany({
       where: {
         seriesId: { in: seriesIds },
         validFrom: { gte: monthStart },
       },
-    }),
+      distinct: ['seriesId'],
+      select: { seriesId: true },
+    });
+    return rows.length;
+  },
   findExistingSeriesDates: async (seriesId, dates) => {
     if (dates.length === 0) return new Set();
     const rows = await prisma.rateSeriesPoint.findMany({

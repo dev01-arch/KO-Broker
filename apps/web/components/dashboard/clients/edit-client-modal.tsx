@@ -6,6 +6,7 @@ import { Calendar, Loader2 } from 'lucide-react';
 import {
   clientsApi,
   formatApiError,
+  protectionApi,
   requireAuthToken,
   type AdviserRecord,
   type ClientProperty,
@@ -14,11 +15,10 @@ import {
   type EmploymentStatus,
   type UpdateClientInput,
 } from '@/lib/api/client';
-import { listClientProperties, upsertCaseProperty, type PropertyDraft } from '@/lib/cases/prd16-store';
+import { type PropertyDraft } from '@/lib/cases/prd16-store';
 import { isoToDmyDisplay, parseFlexibleDateToYmd } from '@/lib/cases/overview-ops';
 import {
   formatProtectionMoney,
-  policiesForClient,
   protectionTypeDisplay,
   PROTECTION_STATUS_LABELS,
   type ProtectionPolicyDraft,
@@ -231,21 +231,48 @@ export function EditClientModal({
         setOriginalEmail((data.email ?? '').trim());
         setForm(formFromClient({ ...data, ...summary }));
         setEmailFieldError(null);
-        setProtectionPolicies(policiesForClient(clientId));
+        try {
+          const protRes = await protectionApi.list(token, { clientId, perPage: 100 });
+          if (!cancelled) {
+            setProtectionPolicies(
+              (protRes.data ?? []).map((p) => ({
+                id: p.id,
+                clientId: p.clientId,
+                clientName: '',
+                caseId: p.caseId,
+                caseRef: p.case?.referenceNumber ?? null,
+                type: p.type,
+                otherTypeName: p.otherTypeName ?? '',
+                provider: p.provider ?? '',
+                policyNumber: p.policyNumber ?? '',
+                coverAmount: p.coverAmount,
+                monthlyPremium: p.monthlyPremium,
+                termYears: p.termYears,
+                status: p.status,
+                businessDoneAt: p.businessDoneAt ? String(p.businessDoneAt).slice(0, 10) : null,
+                assignedMemberId: p.assignedMemberId,
+                adviserName: p.assignedMember
+                  ? `${p.assignedMember.firstName} ${p.assignedMember.lastName}`.trim()
+                  : '',
+                notes: p.notes ?? '',
+                createdAt: String(p.createdAt),
+                updatedAt: String(p.updatedAt),
+              })),
+            );
+          }
+        } catch {
+          if (!cancelled) setProtectionPolicies([]);
+        }
         try {
           const listed = await clientsApi.listProperties(token, clientId);
           const apiHomes = listed.data?.length ? listed.data : (data.properties ?? []);
-          if (apiHomes.length) {
-            setProperties(apiHomes.map((home) => propertyToDraft(home, clientId)));
-          } else {
-            setProperties(listClientProperties(clientId));
-          }
+          setProperties(apiHomes.map((home) => propertyToDraft(home, clientId)));
         } catch {
-          if (data.properties?.length) {
-            setProperties(data.properties.map((home) => propertyToDraft(home, clientId)));
-          } else {
-            setProperties(listClientProperties(clientId));
-          }
+          setProperties(
+            data.properties?.length
+              ? data.properties.map((home) => propertyToDraft(home, clientId))
+              : [],
+          );
         }
       } catch (err) {
         if (cancelled) return;
@@ -254,8 +281,8 @@ export function EditClientModal({
           setOriginalEmail((initialClient.email ?? '').trim());
           setForm(formFromClient(initialClient));
           setEmailFieldError(null);
-          setProperties(listClientProperties(clientId));
-          setProtectionPolicies(policiesForClient(clientId));
+          setProperties([]);
+          setProtectionPolicies([]);
         } else {
           setError(formatApiError(err, { fallback: 'Could not load this client.' }));
         }
@@ -306,7 +333,6 @@ export function EditClientModal({
         ...(line1 ? { address: { line1 } } : {}),
       });
       const draft = propertyToDraft(created.data, clientId);
-      upsertCaseProperty(draft);
       setProperties((current) => {
         if (current.some((home) => home.id === draft.id)) {
           return current.map((home) => (home.id === draft.id ? draft : home));
@@ -316,17 +342,8 @@ export function EditClientModal({
       setNewPostcode('');
       setNewLine1('');
       setPropertyMsg('Saved.');
-    } catch {
-      upsertCaseProperty({
-        id: `prop_${Date.now()}`,
-        clientId,
-        postcode,
-        line1,
-      });
-      setProperties(listClientProperties(clientId));
-      setNewPostcode('');
-      setNewLine1('');
-      setPropertyMsg('Saved on this device. Cases for this client can reuse this home.');
+    } catch (err) {
+      setPropertyMsg(formatApiError(err, { fallback: 'Could not save property. Please try again.' }));
     }
   }
 
@@ -771,7 +788,7 @@ export function EditClientModal({
                 {propertyMsg ? <p className="mt-2 text-xs text-[#52525b]">{propertyMsg}</p> : null}
               </section>
 
-              {/* PRD-21 FR-4 — Protection section (read from local FE store; add/edit on Protection tab) */}
+              {/* PRD-21 FR-4 — Protection section (loaded from /api/protection) */}
               <section className="rounded-xl border border-gray-100 bg-[#fafafa] p-3">
                 <h3 className="text-sm font-semibold text-ink">Protection</h3>
                 <p className="mt-0.5 text-xs text-[#71717a]">

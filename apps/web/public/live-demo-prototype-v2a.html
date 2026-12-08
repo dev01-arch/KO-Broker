@@ -5649,7 +5649,8 @@ function koFindLiveClient(clientId) {
       var c = cases[id];
       if (!c || String(c.clientId || '') !== String(clientId)) return;
       var ep = c.existingProduct;
-      if (!ep && typeof window !== 'undefined' && window.sessionStorage) {
+      var livePt = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('liveData') === '1';
+      if (!ep && !livePt && typeof window !== 'undefined' && window.sessionStorage) {
         try {
           var raw = window.sessionStorage.getItem('ko-prd25-existing-product:' + id);
           if (raw) ep = JSON.parse(raw);
@@ -6006,12 +6007,15 @@ function koFindLiveClient(clientId) {
         if (pending.caseType) cases[data.case.id].apiType = pending.caseType;
         if (pending.existingProduct) {
           cases[data.case.id].existingProduct = pending.existingProduct;
-          try {
-            window.sessionStorage.setItem(
-              'ko-prd25-existing-product:' + data.case.id,
-              JSON.stringify(pending.existingProduct),
-            );
-          } catch (e) {}
+          var liveCreate = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('liveData') === '1';
+          if (!liveCreate) {
+            try {
+              window.sessionStorage.setItem(
+                'ko-prd25-existing-product:' + data.case.id,
+                JSON.stringify(pending.existingProduct),
+              );
+            } catch (e) {}
+          }
         }
       }
       showCaseSuccess(
@@ -6753,13 +6757,14 @@ function isProductTransferCase(c) {
 function researchProductsReady(c) {
   const products = (c && c.productsConsidered) || [];
   const selected = products.some((p) => p && p.isSelected) || !!(c && c.selectedProduct);
-  if (isProductTransferCase(c)) return products.length >= 1 && selected;
-  return products.length >= 3 && selected;
+  return products.length >= 1 && selected;
 }
 
 function readExistingProductForCase(c) {
   if (!c) return null;
   if (c.existingProduct && typeof c.existingProduct === 'object') return c.existingProduct;
+  var live = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('liveData') === '1';
+  if (live) return null;
   if (!c.id || typeof window === 'undefined' || !window.sessionStorage) return null;
   try {
     const raw = window.sessionStorage.getItem('ko-prd25-existing-product:' + c.id);
@@ -7053,8 +7058,12 @@ function koParseFlexibleDateToYmd(raw) {
   return koParseUtcYmd(ymd) ? ymd : '';
 }
 
+function koIsLiveSessionMode() {
+  return typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('liveData') === '1';
+}
+
 function koReadManualDateFlags(caseId) {
-  if (!caseId || typeof window === 'undefined' || !window.sessionStorage) return {};
+  if (!caseId || koIsLiveSessionMode() || typeof window === 'undefined' || !window.sessionStorage) return {};
   try {
     const raw = window.sessionStorage.getItem('ko-prd18-manual-dates:' + caseId);
     if (!raw) return {};
@@ -7066,7 +7075,7 @@ function koReadManualDateFlags(caseId) {
 }
 
 function koWriteManualDateFlag(caseId, field, isManual) {
-  if (!caseId || typeof window === 'undefined' || !window.sessionStorage) return;
+  if (!caseId || koIsLiveSessionMode() || typeof window === 'undefined' || !window.sessionStorage) return;
   try {
     const current = koReadManualDateFlags(caseId);
     if (isManual) current[field] = true;
@@ -7118,7 +7127,7 @@ function koMilestoneOrderWarning(c, field) {
 }
 
 function koReadCaseOpsDraftLocal(caseId) {
-  if (!caseId || typeof window === 'undefined' || !window.sessionStorage) return {};
+  if (!caseId || koIsLiveSessionMode() || typeof window === 'undefined' || !window.sessionStorage) return {};
   try {
     const raw = window.sessionStorage.getItem('ko-prd16-case-ops:' + caseId);
     if (!raw) return {};
@@ -7215,7 +7224,7 @@ function koOfferRadarState(c) {
 }
 
 function koReadOfferAudit(caseId) {
-  if (!caseId || typeof window === 'undefined' || !window.sessionStorage) return [];
+  if (!caseId || koIsLiveSessionMode() || typeof window === 'undefined' || !window.sessionStorage) return [];
   try {
     const raw = window.sessionStorage.getItem('ko-prd18-offer-audit:' + caseId);
     if (!raw) return [];
@@ -7227,7 +7236,7 @@ function koReadOfferAudit(caseId) {
 }
 
 function koWriteOfferAudit(caseId, entries) {
-  if (!caseId || typeof window === 'undefined' || !window.sessionStorage) return;
+  if (!caseId || koIsLiveSessionMode() || typeof window === 'undefined' || !window.sessionStorage) return;
   try {
     window.sessionStorage.setItem('ko-prd18-offer-audit:' + caseId, JSON.stringify(entries.slice(0, 20)));
   } catch (e) {
@@ -10448,6 +10457,7 @@ function calcRun() {
       existingProduct: (function () {
         if (detail.existingProduct && typeof detail.existingProduct === 'object') return detail.existingProduct;
         if (existing && existing.existingProduct) return existing.existingProduct;
+        if (koIsLiveSessionMode()) return null;
         try {
           var raw = window.sessionStorage.getItem('ko-prd25-existing-product:' + (detail.id || ''));
           return raw ? JSON.parse(raw) : null;
@@ -13937,6 +13947,7 @@ calcRun();
   ];
   var promptClient = null;
   var seededOnce = false;
+  var liveProtectionPolicies = [];
 
   function isLive() {
     return new URLSearchParams(window.location.search).get('liveData') === '1';
@@ -13988,9 +13999,18 @@ calcRun();
     writeAll(DEMO_SEED.slice());
   }
   function listPolicies() {
+    if (isLive()) return liveProtectionPolicies.slice();
     ensureDemoSeed();
     return readAll();
   }
+  window.koSetLiveProtectionPolicies = function (policies) {
+    liveProtectionPolicies = Array.isArray(policies) ? policies.slice() : [];
+    renderProtectionTab();
+    var caseTab = document.getElementById('tab-case-detail');
+    var caseOpen = caseTab && !caseTab.classList.contains('hidden');
+    var openId = typeof getOpenCaseId === 'function' ? getOpenCaseId() : null;
+    if (caseOpen && openId && typeof openCase === 'function') openCase(openId);
+  };
   function upsert(policy) {
     var all = readAll();
     var idx = all.findIndex(function (p) { return p.id === policy.id; });
@@ -14019,6 +14039,12 @@ calcRun();
       ? ((policy.clientName || 'this policy') + (policy.provider ? ' · ' + policy.provider : ''))
       : 'this policy';
     if (!window.confirm('Delete protection policy for ' + label + '? This cannot be undone.')) return;
+    if (isLive()) {
+      if (typeof window.koDeleteProtectionAction === 'function') {
+        window.koDeleteProtectionAction(id);
+      }
+      return;
+    }
     removePolicy(id);
     renderProtectionTab();
     var caseTab = document.getElementById('tab-case-detail');
@@ -14312,7 +14338,7 @@ calcRun();
     var editId = document.getElementById('pr-edit-id').value;
     var now = new Date().toISOString();
     var existing = editId ? listPolicies().find(function (p) { return p.id === editId; }) : null;
-    upsert({
+    var payload = {
       id: editId || ('pr_' + Date.now()),
       clientId: clientId,
       clientName: clientName,
@@ -14335,7 +14361,18 @@ calcRun();
       notes: (document.getElementById('pr-notes').value || '').trim(),
       createdAt: (existing && existing.createdAt) || now,
       updatedAt: now
-    });
+    };
+    if (isLive()) {
+      if (typeof window.koSaveProtectionAction === 'function') {
+        window.koSaveProtectionAction(editId || null, payload);
+      }
+      promptClient = null;
+      window.__koPendingProtectionClient = null;
+      closeProtectionDrawer();
+      if (typeof showTab === 'function') showTab('protection');
+      return false;
+    }
+    upsert(payload);
     promptClient = null;
     window.__koPendingProtectionClient = null;
     closeProtectionDrawer();
@@ -14413,6 +14450,11 @@ calcRun();
   var DEFAULT_RATE = 4.38;
   var DEFAULT_VALIDITY = 30;
   var DEFAULT_MULTIPLE = 4.5;
+  var liveDipMap = {};
+
+  function isLive() {
+    return new URLSearchParams(window.location.search).get('liveData') === '1';
+  }
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
@@ -14454,14 +14496,37 @@ calcRun();
   }
   function readMeta(caseId) {
     if (!caseId) return null;
+    if (isLive()) {
+      var liveRow = liveDipMap[String(caseId)];
+      if (liveRow && typeof liveRow === 'object') return liveRow;
+      var c = (typeof cases !== 'undefined' && cases[caseId]) ? cases[caseId] : null;
+      var docs = (c && Array.isArray(c.documents)) ? c.documents : [];
+      var dipDocs = docs.filter(function (d) {
+        return d && (d.type === 'Platform assessment' || /Decision in Principle \(platform assessment\)/i.test(String(d.name || '')));
+      });
+      if (dipDocs.length > 0) {
+        return { version: dipDocs.length, sent: Boolean(c && c.clientDocSends && c.clientDocSends['platform-dip']), history: [], assumptions: null };
+      }
+      return null;
+    }
     var all = readStore();
     var row = all[String(caseId)];
     return row && typeof row === 'object' ? row : null;
   }
+  window.koSetLiveCaseDip = function (caseId, meta) {
+    if (!caseId) return;
+    liveDipMap[String(caseId)] = meta || null;
+    if (activeCaseId === String(caseId)) renderModalBody(caseId);
+  };
   window.readPlatformDipMeta = function (caseId) {
     return readMeta(caseId);
   };
   function saveMeta(caseId, patch) {
+    if (isLive()) {
+      var prevLive = liveDipMap[String(caseId)] || { version: 0, history: [], sent: false, assumptions: null, snapshot: null };
+      liveDipMap[String(caseId)] = Object.assign({}, prevLive, patch);
+      return liveDipMap[String(caseId)];
+    }
     var all = readStore();
     var prev = all[String(caseId)] || { version: 0, history: [], sent: false, assumptions: null, snapshot: null };
     all[String(caseId)] = Object.assign({}, prev, patch);
@@ -14695,6 +14760,39 @@ calcRun();
       return;
     }
     var assumptions = currentAssumptionsFromDom();
+    if (isLive()) {
+      if (typeof window.koGeneratePlatformDipAction !== 'function') return;
+      var genBtn = document.querySelector('#cd-dip-overlay [data-ko-dip-generate]');
+      if (genBtn) { genBtn.disabled = true; genBtn.textContent = 'Generating…'; }
+      window.koGeneratePlatformDipAction(activeCaseId, {
+        deliver: false,
+        assumedRatePct: assumptions.rate,
+        validityDays: assumptions.validity,
+        incomeMultiple: assumptions.multiple
+      }).then(function (res) {
+        if (genBtn) { genBtn.disabled = false; genBtn.textContent = 'Generate assessment PDF'; }
+        if (!res || !res.ok) {
+          alert((res && res.error) || 'Failed to generate Platform DIP PDF.');
+          return;
+        }
+        var meta = readMeta(activeCaseId) || { version: 0, history: [] };
+        var version = (meta.version || 0) + 1;
+        saveMeta(activeCaseId, {
+          version: version,
+          assumptions: assumptions,
+          snapshot: res.snapshot || null,
+          generatedAt: new Date().toISOString()
+        });
+        renderModalBody(activeCaseId);
+        var note = document.createElement('p');
+        note.className = 'cd-dip-note';
+        note.style.color = '#027A48';
+        note.textContent = 'Generated ' + (res.documentName || ('Platform DIP v' + version)) + '. Lender AIP date and checklist item were not changed.';
+        var body = document.querySelector('#cd-dip-overlay [data-ko-dip-body]');
+        if (body) body.insertBefore(note, body.firstChild);
+      });
+      return;
+    }
     var preview = paintPreview(inputs, assumptions);
     var meta = readMeta(activeCaseId) || { version: 0, history: [] };
     var version = (meta.version || 0) + 1;
@@ -14766,6 +14864,39 @@ calcRun();
       alert('Generate a Platform assessment before sending.');
       return;
     }
+    if (isLive()) {
+      if (typeof window.koSendPlatformDipAction !== 'function') return;
+      if (btn) {
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.textContent = 'Sending…';
+      }
+      window.koSendPlatformDipAction(caseId, {
+        deliver: true,
+        assumedRatePct: meta && meta.assumptions ? meta.assumptions.rate : undefined,
+        validityDays: meta && meta.assumptions ? meta.assumptions.validity : undefined,
+        incomeMultiple: meta && meta.assumptions ? meta.assumptions.multiple : undefined
+      }).then(function (res) {
+        if (btn) {
+          btn.removeAttribute('aria-busy');
+          btn.disabled = false;
+          btn.textContent = res && res.ok ? 'Resend' : 'Send to client';
+        }
+        if (!res || !res.ok) {
+          alert((res && res.error) || 'Failed to send Platform assessment.');
+          return;
+        }
+        saveMeta(caseId, { sent: true, sentAt: new Date().toISOString() });
+        if (c) {
+          if (!c.clientDocSends) c.clientDocSends = {};
+          c.clientDocSends['platform-dip'] = true;
+        }
+        if (typeof showCaseStage === 'function' && c) {
+          showCaseStage(caseId, c.viewStage || c.complianceCurrent || 'enquiry');
+        }
+      });
+      return;
+    }
     if (btn) {
       btn.disabled = true;
       btn.setAttribute('aria-busy', 'true');
@@ -14777,7 +14908,40 @@ calcRun();
       c.clientDocSends['platform-dip'] = true;
     }
     window.setTimeout(function () {
+      if (isLive()) {
+      if (typeof window.koSendPlatformDipAction !== 'function') return;
       if (btn) {
+        btn.disabled = true;
+        btn.setAttribute('aria-busy', 'true');
+        btn.textContent = 'Sending…';
+      }
+      window.koSendPlatformDipAction(caseId, {
+        deliver: true,
+        assumedRatePct: meta && meta.assumptions ? meta.assumptions.rate : undefined,
+        validityDays: meta && meta.assumptions ? meta.assumptions.validity : undefined,
+        incomeMultiple: meta && meta.assumptions ? meta.assumptions.multiple : undefined
+      }).then(function (res) {
+        if (btn) {
+          btn.removeAttribute('aria-busy');
+          btn.disabled = false;
+          btn.textContent = res && res.ok ? 'Resend' : 'Send to client';
+        }
+        if (!res || !res.ok) {
+          alert((res && res.error) || 'Failed to send Platform assessment.');
+          return;
+        }
+        saveMeta(caseId, { sent: true, sentAt: new Date().toISOString() });
+        if (c) {
+          if (!c.clientDocSends) c.clientDocSends = {};
+          c.clientDocSends['platform-dip'] = true;
+        }
+        if (typeof showCaseStage === 'function' && c) {
+          showCaseStage(caseId, c.viewStage || c.complianceCurrent || 'enquiry');
+        }
+      });
+      return;
+    }
+    if (btn) {
         btn.removeAttribute('aria-busy');
         btn.disabled = false;
         btn.textContent = 'Resend';
@@ -14876,6 +15040,20 @@ calcRun();
     { id: 'fee-ali', caseId: 'ali', clientName: 'Yusuf Ali', stage: 'Offer', brokerFee: 420, procFee: 852.5, feesExpected: 1272.5, receivedAmount: 1272.5, status: 'RECEIVED' },
     { id: 'fee-garcia', caseId: 'garcia', clientName: 'Elena Garcia', stage: 'Offer', brokerFee: 380, procFee: 820, feesExpected: 1200, receivedAmount: 835, status: 'PART_PAID' }
   ];
+  var API_STAGE_TO_LABEL = {
+    ENQUIRY: 'Enquiry',
+    FACT_FIND: 'Fact-Find',
+    RESEARCH: 'Research',
+    APPLICATION: 'Application',
+    OFFER: 'Offer'
+  };
+  var liveSummaryData = null;
+  var liveCaseFeesMap = {};
+  var liveCaseFeeSaveTimers = {};
+
+  function isLive() {
+    return new URLSearchParams(window.location.search).get('liveData') === '1';
+  }
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
@@ -14908,7 +15086,26 @@ calcRun();
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
     } catch (e) {}
   }
+  function mapLiveSummaryCases(summary) {
+    var list = (summary && Array.isArray(summary.cases)) ? summary.cases : [];
+    return list.map(function (c) {
+      return {
+        id: 'fee-' + String(c.caseId),
+        caseId: String(c.caseId),
+        clientName: c.clientName || String(c.caseId),
+        stage: API_STAGE_TO_LABEL[c.stage] || 'Enquiry',
+        brokerFee: Number(c.brokerFee) || 0,
+        procFee: Number(c.procFee) || 0,
+        feesExpected: Number(c.feesExpected) || 0,
+        receivedAmount: Number(c.receivedAmount) || 0,
+        status: c.status || 'NOT_RECEIVED'
+      };
+    });
+  }
   function seedIfEmpty() {
+    if (isLive()) {
+      return mapLiveSummaryCases(liveSummaryData);
+    }
     var existing = readRows();
     if (existing.length) return existing;
     writeRows(DEMO_SEED);
@@ -15137,6 +15334,88 @@ calcRun();
     return '<input class="cd-fee-input" type="text" inputmode="numeric" placeholder="dd-mm-yyyy" value="' + esc(display) + '" ' + (attrs || '') + '>';
   }
 
+  window.koSetLiveFeesSummary = function (summary) {
+    liveSummaryData = summary || null;
+    if (typeof window.renderFeesPipeline === 'function') window.renderFeesPipeline();
+  };
+
+  window.koSetLiveCaseFees = function (caseId, payload) {
+    if (!caseId) return;
+    var fees = (payload && Array.isArray(payload.fees)) ? payload.fees : [];
+    var brokerLines = fees
+      .filter(function (f) { return f.feeKind === 'BROKER_FEE' && f.status !== 'WRITTEN_OFF'; })
+      .map(function (f) {
+        var line = defaultBrokerLine(Number(f.amountExpected) || 0, Number(f.amountReceived) || 0, f.status || 'NOT_RECEIVED', f.receivedAt ? String(f.receivedAt).slice(0, 10) : '');
+        line.id = f.id;
+        return line;
+      });
+    var procLines = fees
+      .filter(function (f) { return f.feeKind === 'PROC_FEE' && f.status !== 'WRITTEN_OFF'; })
+      .map(function (f) {
+        var basis = f.basis === 'PERCENT_OF_LOAN' ? 'PERCENT_OF_LOAN' : 'FIXED';
+        var line = {
+          id: f.id,
+          basis: basis,
+          pct: f.percent != null ? Number(f.percent) : 0.35,
+          fixed: basis === 'FIXED' ? (Number(f.amountExpected) || 0) : 0,
+          received: Number(f.amountReceived) || 0,
+          status: f.status || 'NOT_RECEIVED'
+        };
+        return line;
+      });
+    var caseObj = (typeof cases !== 'undefined' && cases[caseId]) ? cases[caseId] : null;
+    var row = {
+      id: 'fee-' + String(caseId),
+      caseId: String(caseId),
+      clientName: caseObj && caseObj.client ? caseObj.client : String(caseId),
+      stage: stageFromCase(caseObj),
+      brokerLines: brokerLines.length ? brokerLines : [defaultBrokerLine(0, 0, 'NOT_RECEIVED', '')],
+      procLines: procLines.length ? procLines : [defaultProcLine(0, 0, 'NOT_RECEIVED')],
+      _loaded: true
+    };
+    liveCaseFeesMap[String(caseId)] = row;
+    if (activeCommissionCaseId() === String(caseId)) {
+      window.renderCaseCommission(caseId);
+    }
+  };
+
+  function aggregateLive(summary, rows) {
+    var grandTotal = Number(summary && summary.expectedTotal) || 0;
+    var received = Number(summary && summary.byStatus && summary.byStatus.RECEIVED && summary.byStatus.RECEIVED.received) || 0;
+    var partPaid = Number(summary && summary.byStatus && summary.byStatus.PARTIALLY_RECEIVED && summary.byStatus.PARTIALLY_RECEIVED.received) || 0;
+    var notYetReceived = Number(summary && summary.outstandingTotal) || 0;
+    var partPaidCases = rows.filter(function (r) { return r.status === 'PART_PAID'; }).length;
+    var partPaidCount = partPaidCases || Number(summary && summary.byStatus && summary.byStatus.PARTIALLY_RECEIVED && summary.byStatus.PARTIALLY_RECEIVED.count) || 0;
+    var stageAmounts = { Enquiry: 0, 'Fact-Find': 0, Research: 0, Application: 0, Offer: 0 };
+    var rawByStage = (summary && summary.byStage) || {};
+    Object.keys(rawByStage).forEach(function (apiStage) {
+      var lbl = API_STAGE_TO_LABEL[apiStage];
+      if (lbl && stageAmounts[lbl] != null) {
+        stageAmounts[lbl] += Number(rawByStage[apiStage] && rawByStage[apiStage].expected) || 0;
+      }
+    });
+    var byStage = STAGES.map(function (stage) {
+      var amount = stageAmounts[stage] || 0;
+      return {
+        stage: stage,
+        amount: amount,
+        pct: grandTotal > 0 ? (amount / grandTotal) * 100 : 0,
+        color: STAGE_COLORS[stage]
+      };
+    });
+    return {
+      caseCount: rows.length,
+      grandTotal: grandTotal,
+      received: received,
+      partPaid: partPaid,
+      notYetReceived: notYetReceived,
+      pctCollected: grandTotal > 0 ? (received / grandTotal) * 100 : 0,
+      partPaidCaseCount: partPaidCount,
+      overdueCount: Number(summary && summary.overdueCount) || 0,
+      byStage: byStage
+    };
+  }
+
   window.renderFeesPipeline = function () {
     var card = document.getElementById('ov-fees-pipeline');
     if (!card) return;
@@ -15147,7 +15426,7 @@ calcRun();
       return;
     }
     var rows = seedIfEmpty();
-    var agg = aggregate(rows);
+    var agg = isLive() ? aggregateLive(liveSummaryData, rows) : aggregate(rows);
     card.hidden = false;
 
     var overduePill = document.getElementById('ov-fees-overdue-pill');
@@ -15206,17 +15485,22 @@ calcRun();
 
     var tbody = document.getElementById('ov-fees-mini-tbody');
     if (tbody) {
-      tbody.innerHTML = miniRows(rows).map(function (row) {
-        var st = statusLabel(row);
-        return '<tr>' +
-          '<td style="font-weight:700">' + esc(row.clientName) + '</td>' +
-          '<td>' + esc(row.stage) + '</td>' +
-          '<td>' + money(row.brokerFee) + '</td>' +
-          '<td>' + money(row.procFee) + '</td>' +
-          '<td class="ov-fees-num">' + money(row.feesExpected) + '</td>' +
-          '<td class="' + st.cls + '">' + esc(st.text) + '</td>' +
-          '</tr>';
-      }).join('');
+      var mini = miniRows(rows);
+      if (isLive() && mini.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:#71717a;padding:16px">No case fees recorded yet.</td></tr>';
+      } else {
+        tbody.innerHTML = mini.map(function (row) {
+          var st = statusLabel(row);
+          return '<tr>' +
+            '<td style="font-weight:700">' + esc(row.clientName) + '</td>' +
+            '<td>' + esc(row.stage) + '</td>' +
+            '<td>' + money(row.brokerFee) + '</td>' +
+            '<td>' + money(row.procFee) + '</td>' +
+            '<td class="ov-fees-num">' + money(row.feesExpected) + '</td>' +
+            '<td class="' + st.cls + '">' + esc(st.text) + '</td>' +
+            '</tr>';
+        }).join('');
+      }
     }
   };
 
@@ -15233,7 +15517,7 @@ calcRun();
   }
 
   function brokerLineHtml(line, index, canRemove) {
-    return '<div class="cd-fee-line" data-ko-bf-line="' + index + '">' +
+    return '<div class="cd-fee-line" data-ko-bf-line="' + index + '" data-ko-bf-id="' + esc(line.id || '') + '">' +
       '<div class="cd-fee-row-2">' +
         '<div><label class="cd-fee-label">Expected amount (£)</label>' +
           '<input class="cd-fee-input" type="number" step="0.01" min="0" inputmode="decimal" data-ko-bf="expected" value="' + esc(Number(line.expected || 0).toFixed(2)) + '">' +
@@ -15257,7 +15541,7 @@ calcRun();
   function procLineHtml(line, index, loan, lenderLabel, canRemove) {
     var pctMode = (line.basis || 'FIXED') === 'PERCENT_OF_LOAN';
     var expected = procExpected(line, loan);
-    return '<div class="cd-fee-line" data-ko-pf-line="' + index + '">' +
+    return '<div class="cd-fee-line" data-ko-pf-line="' + index + '" data-ko-pf-id="' + esc(line.id || '') + '">' +
       '<div class="cd-fee-row-2">' +
         '<div><label class="cd-fee-label">Calculation basis</label>' +
           '<select class="cd-fee-select" data-ko-pf="basis">' +
@@ -15301,7 +15585,10 @@ calcRun();
       if (rawDate) {
         receivedAt = typeof koParseFlexibleDateToYmd === 'function' ? (koParseFlexibleDateToYmd(rawDate) || '') : rawDate;
       }
-      return defaultBrokerLine(expected, received, status, receivedAt);
+      var line = defaultBrokerLine(expected, received, status, receivedAt);
+      var feeId = el.getAttribute('data-ko-bf-id');
+      if (feeId) line.id = feeId;
+      return line;
     });
   }
   function readProcLinesFromDom(host) {
@@ -15311,19 +15598,49 @@ calcRun();
       var fixed = Math.max(0, parseFloat(el.querySelector('[data-ko-pf="fixed"]') && el.querySelector('[data-ko-pf="fixed"]').value) || 0);
       var received = Math.max(0, parseFloat(el.querySelector('[data-ko-pf="received"]') && el.querySelector('[data-ko-pf="received"]').value) || 0);
       var status = (el.querySelector('[data-ko-pf="status"]') && el.querySelector('[data-ko-pf="status"]').value) || 'NOT_RECEIVED';
-      return { basis: basis, pct: pct, fixed: fixed, received: received, status: status };
+      var line = { basis: basis, pct: pct, fixed: fixed, received: received, status: status };
+      var feeId = el.getAttribute('data-ko-pf-id');
+      if (feeId) line.id = feeId;
+      return line;
     });
   }
 
-  function persistCaseCommissionFromDom(caseId) {
+  function scheduleLiveFeeSync(caseId, brokerLines, procLines, immediate) {
+    if (!isLive() || typeof window.koSyncCaseFees !== 'function') return;
+    clearTimeout(liveCaseFeeSaveTimers[caseId]);
+    var run = function () {
+      window.koSyncCaseFees(caseId, { brokerLines: brokerLines, procLines: procLines });
+    };
+    if (immediate) run();
+    else liveCaseFeeSaveTimers[caseId] = setTimeout(run, 650);
+  }
+
+  function persistCaseCommissionFromDom(caseId, immediate) {
     var host = document.querySelector('#case-detail-content [data-ko-case-commission]');
     if (!host || host.hidden) return null;
-    var row = upsertCaseRow(caseId, function (draft) {
-      draft.brokerLines = readBrokerLinesFromDom(host);
-      draft.procLines = readProcLinesFromDom(host);
-      if (!draft.brokerLines.length) draft.brokerLines = [defaultBrokerLine(0, 0, 'NOT_RECEIVED', '')];
-      if (!draft.procLines.length) draft.procLines = [defaultProcLine(0, 0, 'NOT_RECEIVED')];
-    });
+    var nextBroker = readBrokerLinesFromDom(host);
+    var nextProc = readProcLinesFromDom(host);
+    if (!nextBroker.length) nextBroker = [defaultBrokerLine(0, 0, 'NOT_RECEIVED', '')];
+    if (!nextProc.length) nextProc = [defaultProcLine(0, 0, 'NOT_RECEIVED')];
+    var row;
+    if (isLive()) {
+      row = liveCaseFeesMap[String(caseId)] || {
+        id: 'fee-' + String(caseId),
+        caseId: String(caseId),
+        brokerLines: nextBroker,
+        procLines: nextProc,
+        _loaded: true
+      };
+      row.brokerLines = nextBroker;
+      row.procLines = nextProc;
+      liveCaseFeesMap[String(caseId)] = row;
+      scheduleLiveFeeSync(caseId, nextBroker, nextProc, immediate);
+    } else {
+      row = upsertCaseRow(caseId, function (draft) {
+        draft.brokerLines = nextBroker;
+        draft.procLines = nextProc;
+      });
+    }
     var caseObj = (typeof cases !== 'undefined' && cases[caseId]) ? cases[caseId] : null;
     var totals = totalsFromDetail(row, parseLoanAmount(caseObj));
     paintFeesChip(caseId, totals);
@@ -15364,9 +15681,17 @@ calcRun();
       if (chip) { chip.hidden = true; chip.textContent = ''; }
       return;
     }
-    var rows = seedIfEmpty();
     var caseObj = (typeof cases !== 'undefined' && cases[caseId]) ? cases[caseId] : null;
-    var row = findRow(rows, caseId);
+    var row;
+    if (isLive()) {
+      row = liveCaseFeesMap[String(caseId)];
+      if (!row && typeof window.koRequestCaseFees === 'function') {
+        window.koRequestCaseFees(caseId);
+      }
+    } else {
+      var rows = seedIfEmpty();
+      row = findRow(rows, caseId);
+    }
     if (!row) {
       row = {
         id: 'fee-' + String(caseId),
@@ -15448,7 +15773,7 @@ calcRun();
     if (target.type === 'number' && Number(target.value) < 0) target.value = '0';
     var caseId = activeCommissionCaseId();
     if (!caseId) return;
-    persistCaseCommissionFromDom(caseId);
+    persistCaseCommissionFromDom(caseId, false);
   });
   document.addEventListener('change', function (event) {
     var target = event.target;
@@ -15457,7 +15782,7 @@ calcRun();
     if (!(target.matches('[data-ko-bf], [data-ko-pf], [data-ko-dmy-text], [data-ko-dmy-picker]'))) return;
     var caseId = activeCommissionCaseId();
     if (!caseId) return;
-    persistCaseCommissionFromDom(caseId);
+    persistCaseCommissionFromDom(caseId, true);
   });
   document.addEventListener('click', function (event) {
     var btn = event.target && event.target.closest ? event.target.closest('[data-ko-bf-add], [data-ko-pf-add], [data-ko-bf-remove], [data-ko-pf-remove]') : null;
@@ -15465,28 +15790,53 @@ calcRun();
     var caseId = activeCommissionCaseId();
     if (!caseId) return;
     event.preventDefault();
+    var mutateTarget = function (mutator) {
+      if (isLive()) {
+        var r = liveCaseFeesMap[String(caseId)] || {
+          id: 'fee-' + String(caseId),
+          caseId: String(caseId),
+          brokerLines: [defaultBrokerLine(0, 0, 'NOT_RECEIVED', '')],
+          procLines: [defaultProcLine(0, 0, 'NOT_RECEIVED')],
+          _loaded: true
+        };
+        ensureDetail(r);
+        mutator(r);
+        liveCaseFeesMap[String(caseId)] = r;
+        return r;
+      }
+      return upsertCaseRow(caseId, function (r) {
+        ensureDetail(r);
+        mutator(r);
+      });
+    };
+    var removedFeeId = null;
     if (btn.hasAttribute('data-ko-bf-add')) {
-      upsertCaseRow(caseId, function (row) {
-        ensureDetail(row);
+      mutateTarget(function (row) {
         row.brokerLines.push(defaultBrokerLine(0, 0, 'NOT_RECEIVED', ''));
       });
     } else if (btn.hasAttribute('data-ko-pf-add')) {
-      upsertCaseRow(caseId, function (row) {
-        ensureDetail(row);
+      mutateTarget(function (row) {
         row.procLines.push(defaultProcLine(0, 0, 'NOT_RECEIVED'));
       });
     } else if (btn.hasAttribute('data-ko-bf-remove')) {
       var bi = Number(btn.getAttribute('data-ko-bf-remove'));
-      upsertCaseRow(caseId, function (row) {
-        ensureDetail(row);
-        if (row.brokerLines.length > 1) row.brokerLines.splice(bi, 1);
+      mutateTarget(function (row) {
+        if (row.brokerLines.length > 1) {
+          var removed = row.brokerLines.splice(bi, 1)[0];
+          if (removed && removed.id) removedFeeId = removed.id;
+        }
       });
     } else if (btn.hasAttribute('data-ko-pf-remove')) {
       var pi = Number(btn.getAttribute('data-ko-pf-remove'));
-      upsertCaseRow(caseId, function (row) {
-        ensureDetail(row);
-        if (row.procLines.length > 1) row.procLines.splice(pi, 1);
+      mutateTarget(function (row) {
+        if (row.procLines.length > 1) {
+          var removed = row.procLines.splice(pi, 1)[0];
+          if (removed && removed.id) removedFeeId = removed.id;
+        }
       });
+    }
+    if (isLive() && removedFeeId && typeof window.koDeleteCaseFeeAction === 'function') {
+      window.koDeleteCaseFeeAction(caseId, removedFeeId);
     }
     window.renderCaseCommission(caseId);
     if (typeof window.renderFeesPipeline === 'function') window.renderFeesPipeline();
@@ -15537,6 +15887,11 @@ calcRun();
   var winDays = 180;
   var clientsView = 'all';
   var toastTimer = null;
+  var liveRateEndRows = [];
+
+  function isLive() {
+    return new URLSearchParams(window.location.search).get('liveData') === '1';
+  }
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, function (ch) {
@@ -15562,11 +15917,17 @@ calcRun();
   }
 
   function seedIfEmpty() {
+    if (isLive()) return liveRateEndRows.slice();
     var existing = readRows();
     if (existing.length > 0) return existing;
     writeRows(DEMO_ROWS);
     return DEMO_ROWS.slice();
   }
+  window.koSetLiveRateEnds = function (rows) {
+    liveRateEndRows = Array.isArray(rows) ? rows.slice() : [];
+    window.renderClientRatesRadar();
+    if (clientsView === 'rate-ending') window.renderRateEndingWorklist();
+  };
 
   function daysUntil(rateEndsAt, now) {
     var ymd = String(rateEndsAt || '').slice(0, 10);
@@ -15820,6 +16181,18 @@ calcRun();
   }
 
   function dismissRow(id) {
+    if (isLive()) {
+      var targetRow = liveRateEndRows.find(function (r) { return r.id === id; });
+      liveRateEndRows = liveRateEndRows.map(function (row) {
+        return row.id === id ? Object.assign({}, row, { status: 'Dismissed' }) : row;
+      });
+      window.renderRateEndingWorklist();
+      if (typeof window.koDismissRateEndAction === 'function') {
+        window.koDismissRateEndAction(id);
+      }
+      showToast('Dismissed alert for ' + ((targetRow && targetRow.clientName) || 'client') + ' — future reminders paused.');
+      return;
+    }
     var rows = seedIfEmpty().map(function (row) {
       return row.id === id ? Object.assign({}, row, { status: 'Dismissed' }) : row;
     });
