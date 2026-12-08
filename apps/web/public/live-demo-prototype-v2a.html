@@ -14646,7 +14646,7 @@ calcRun();
               '<div style="font-size:12px;color:#71717A">Issued: ' + esc(formatEnGbUtc(new Date(Date.UTC(issued.getUTCFullYear(), issued.getUTCMonth(), issued.getUTCDate())))) + ' · Valid until: <strong data-ko-dip-valid-until>' + esc(formatEnGbUtc(validUntil)) + '</strong></div>' +
             '</div>' +
           '</div>' +
-          '<div class="cd-dip-pdf-disclaimer">IMPORTANT: This is an indicative platform assessment prepared by KO Financials based on information you have provided. It is NOT a lender Agreement in Principle (AIP), credit search, or binding mortgage offer.</div>' +
+          '<div class="cd-dip-pdf-disclaimer">Platform DIP — Not a lender Agreement in Principle (AIP). No mortgage application, credit search, or lender submission has been performed.</div>' +
           '<div class="cd-dip-pdf-hero">' +
             '<div><div class="cd-dip-metric-label">Indicative Max Borrowing</div><div class="cd-dip-metric-val" data-ko-dip-max>' + money(maxBorrow) + '</div><div style="font-size:11.5px;color:#71717A" data-ko-dip-mult-sub>Based on ' + mult.toFixed(2) + '× ' + (inputs.applicantMode === 'joint' ? 'joint' : 'gross') + ' income</div></div>' +
             '<div><div class="cd-dip-metric-label">Requested Loan</div><div class="cd-dip-metric-val">' + (inputs.loan ? money(inputs.loan) : '—') + '</div><div style="font-size:11.5px;font-weight:700;color:' + (within ? '#027A48' : '#B54708') + '">' + (inputs.loan ? (within ? 'Within indicative borrowing' : 'Above indicative borrowing') : 'Loan not set') + '</div></div>' +
@@ -14660,7 +14660,20 @@ calcRun();
             '<div><dt>Reference rate source</dt><dd>Bank of England (assumed rate editable)</dd></div>' +
             '<div><dt>Validity</dt><dd>' + days + ' days</dd></div>' +
           '</dl>' +
-          '<div class="cd-dip-legal"><strong>[KO Compliance Disclaimer &amp; FCA Footer Placeholder]</strong><br>Final legal wording will be inserted from the sample document supplied by KO compliance before production build.</div>' +
+          '<div class="cd-dip-legal">' +
+            '<strong>Assumptions &amp; Important Information</strong>' +
+            '<ul style="margin:6px 0 8px 16px;padding:0;line-height:1.45">' +
+              '<li>Indicative Only — Not a Mortgage Offer or Lender Approval: This Decision in Principle is generated strictly from the income, expenditure, property value, and loan preferences recorded with KO Financials Ltd to date. It has not been submitted to, assessed by, or approved by any mortgage lender.</li>' +
+              '<li>Assumed Rate Basis: Monthly repayment figures use an illustrative rate assuming a standard capital-and-interest repayment schedule with no arrangement fees added to the loan unless stated otherwise.</li>' +
+              '<li>Subject to Full Underwriting &amp; Verification: Any formal Agreement in Principle or Mortgage Offer from a lender remains subject to full lender criteria, credit checks, property valuation, verification of income and bank statements, and independent lender underwriting.</li>' +
+              '<li>Validity: Figures are indicative as at the issue date and valid for reference until the expiry date shown, unless your financial circumstances or market rates change earlier.</li>' +
+            '</ul>' +
+            '<div style="border-top:1px solid #E4E4E7;padding-top:8px;color:#52525B">' +
+              '14 Gilbert Road, Belvedere, DA17 5DA · Tel: 01322 219 190 / 07723 034 738 · https://www.korealms.com/<br>' +
+              'KO Financials Ltd is directly authorised and regulated by the Financial Conduct Authority (FCA) under firm reference number (FRN) 939121. Incorporated in England &amp; Wales, company registration number 12940312. Registered address: 44 Ruskin Road, Belvedere, DA17 5BB.<br>' +
+              '<strong>Your home or property may be repossessed if you do not keep up repayments on a mortgage or any other debt secured against it.</strong>' +
+            '</div>' +
+          '</div>' +
         '</div>'
     };
   }
