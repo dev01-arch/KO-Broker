@@ -1920,6 +1920,8 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         clientId?: string;
         clientIds?: string[];
         applicantMode?: 'single' | 'joint';
+        /** PRD-26: autofill target for dual-applicant extract. */
+        applicant?: 'CLIENT1' | 'CLIENT2' | 'JOINT';
         path?: string;
         tab?: string;
         asOf?: string;

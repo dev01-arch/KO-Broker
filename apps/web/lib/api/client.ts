@@ -267,6 +267,8 @@ export interface CaseSummary {
   termYears?: number;
   selectedLender?: string;
   selectedProduct?: string;
+  /** PRD-20: research comparison shortfall justification. */
+  comparisonNote?: string | null;
   aipAt?: string;
   submittedAt?: string;
   offerIssuedAt?: string;
