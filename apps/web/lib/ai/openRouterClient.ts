@@ -29,7 +29,7 @@ export interface OpenRouterChatResponse {
 
 function getOpenRouterConfig() {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-2.5-flash';
+  const model = process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.8-flash';
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not configured');
   }

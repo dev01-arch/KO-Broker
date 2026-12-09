@@ -48,7 +48,7 @@ async function main() {
   const buffer = fs.readFileSync(pdfPath);
   console.log('Extracting from:', pdfPath);
   console.log('Applicant target:', applicant);
-  console.log('Model:', process.env.OPENROUTER_MODEL || 'google/gemini-2.0-flash-001');
+  console.log('Model:', process.env.OPENROUTER_MODEL || 'google/gemini-3.8-flash');
   console.log('---');
 
   const result = await extractFactFindFromDocument({

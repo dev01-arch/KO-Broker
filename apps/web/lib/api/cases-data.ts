@@ -1,6 +1,10 @@
 import { prisma } from '@/lib/db';
 import { devStore } from '@/lib/api/dev-store';
-import { isPrismaConnectionError, isPrismaUniqueConflict } from '@/lib/api/prisma-errors';
+import {
+  isPrismaConnectionError,
+  isPrismaMissingColumnError,
+  isPrismaUniqueConflict,
+} from '@/lib/api/prisma-errors';
 import { validateStageTransition } from '@/lib/api/stage-transition';
 import { calculateLTV, generateReference } from '@ko/utils';
 import type {
@@ -241,77 +245,89 @@ export async function createCaseForOrg(
   throw new Error('Failed to generate a unique case reference number');
 }
 
+const caseDetailInclude = {
+  client: {
+    select: {
+      id: true,
+      referenceNumber: true,
+      clientType: true,
+      companyName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      phone: true,
+      employmentStatus: true,
+      annualIncome: true,
+      title: true,
+      dateOfBirth: true,
+      niNumber: true,
+      address: true,
+      properties: {
+        orderBy: { createdAt: 'desc' as const },
+        take: 5,
+        select: { id: true, postcode: true, address: true, currentValue: true },
+      },
+    },
+  },
+  adviser: {
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+    },
+  },
+  factFind: true,
+  productsConsidered: { orderBy: { createdAt: 'asc' as const } },
+  notes: {
+    orderBy: { createdAt: 'asc' as const },
+    include: {
+      author: { select: { id: true, firstName: true, lastName: true } },
+    },
+  },
+  // PRD-16 W5: outstanding document requests — badge count for compliance panel
+  infoRequests: {
+    where: { status: 'OUTSTANDING' as const },
+    orderBy: { createdAt: 'desc' as const },
+    select: {
+      id: true,
+      clientId: true,
+      checklistItemId: true,
+      documentType: true,
+      messageId: true,
+      status: true,
+      fulfilledDocumentId: true,
+      createdAt: true,
+      fulfilledAt: true,
+    },
+  },
+  property: {
+    select: {
+      id: true,
+      postcode: true,
+      address: true,
+      type: true,
+      currentValue: true,
+    },
+  },
+  _count: { select: { messages: true, documents: true } },
+} as const;
+
 export async function getCaseForOrg(orgId: string, id: string) {
   try {
-    return await prisma.case.findFirst({
-      where: { id, orgId },
-      include: {
-        client: {
-          select: {
-            id: true,
-            referenceNumber: true,
-            clientType: true,
-            companyName: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-            phone: true,
-            employmentStatus: true,
-            annualIncome: true,
-            title: true,
-            dateOfBirth: true,
-            niNumber: true,
-            address: true,
-            properties: {
-              orderBy: { createdAt: 'desc' as const },
-              take: 5,
-              select: { id: true, postcode: true, address: true, currentValue: true },
-            },
-          },
-        },
-        adviser: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-          },
-        },
-        factFind: true,
-        productsConsidered: { orderBy: { createdAt: 'asc' as const } },
-        notes: {
-          orderBy: { createdAt: 'asc' as const },
-          include: {
-            author: { select: { id: true, firstName: true, lastName: true } },
-          },
-        },
-        // PRD-16 W5: outstanding document requests — badge count for compliance panel
-        infoRequests: {
-          where: { status: 'OUTSTANDING' },
-          orderBy: { createdAt: 'desc' as const },
-          select: {
-            id: true,
-            clientId: true,
-            checklistItemId: true,
-            documentType: true,
-            messageId: true,
-            status: true,
-            fulfilledDocumentId: true,
-            createdAt: true,
-            fulfilledAt: true,
-          },
-        },
-        property: {
-          select: {
-            id: true,
-            postcode: true,
-            address: true,
-            type: true,
-            currentValue: true,
-          },
-        },
-        _count: { select: { messages: true, documents: true } },
-      },
-    });
+    try {
+      return await prisma.case.findFirst({
+        where: { id, orgId },
+        include: caseDetailInclude,
+      });
+    } catch (error) {
+      // Live DB may lag schema (PRD-20 profileTags / profileParams).
+      if (!isPrismaMissingColumnError(error)) throw error;
+      return await prisma.case.findFirst({
+        where: { id, orgId },
+        omit: { profileTags: true, profileParams: true },
+        include: caseDetailInclude,
+      });
+    }
   } catch (error) {
     if (!shouldUseDevStore(error)) throw error;
     return devStore.getCase(orgId, id);

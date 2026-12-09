@@ -13,6 +13,12 @@ export const RESEARCH_RULES = {
   comparisonIsMandatory: false,
 } as const;
 
+/** PRD-20 Phase 2 FR-7: advisory comparison count by niche profile. */
+export function advisoryComparisonTarget(profileTags?: string[] | null): number {
+  if (profileTags?.includes('ADVERSE_CREDIT')) return 1;
+  return RESEARCH_RULES.minComparisonProducts;
+}
+
 export interface ResearchEvaluationInput {
   caseType?: string | null;
   existingProduct?: unknown;
@@ -80,8 +86,10 @@ export function evaluateResearch(input: ResearchEvaluationInput): ResearchEvalua
     );
   }
 
+  // Comparison shortfall note is only required once a recommended product exists.
+  // Without a recommendation, the blocking modal asks only for that (PRD-20 FR-2).
   const belowComparisonMin = productsCount < RESEARCH_RULES.minComparisonProducts;
-  if (belowComparisonMin && !isProductTransfer) {
+  if (belowComparisonMin && !isProductTransfer && hasSelectedProduct) {
     if (RESEARCH_RULES.comparisonIsMandatory) {
       blocking.push(
         `At least ${RESEARCH_RULES.minComparisonProducts} products must be considered and recorded.`,

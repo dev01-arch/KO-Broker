@@ -13,6 +13,7 @@ import {
 } from '@/components/dashboard/integrations-settings-panel';
 import { ImportClientsModal } from '@/components/dashboard/clients/import-clients-modal';
 import { EditClientModal } from '@/components/dashboard/clients/edit-client-modal';
+import { ClientFeedbackModal } from '@/components/dashboard/clients/client-feedback-modal';
 import { MortgageIntelligencePanel } from '@/components/dashboard/intelligence/mortgage-intelligence-panel';
 import { clientsQueryKey, useClients, useCreateClient } from '@/hooks/use-clients';
 import { advisersQueryKey, useAdvisers } from '@/hooks/use-settings';
@@ -108,6 +109,17 @@ import {
   type ExistingProductDraft,
 } from '@/lib/cases/product-transfer-demo';
 import { radarCaseIds } from '@/lib/cases/prd16-store';
+import {
+  applyOverride,
+  discardedReportLines,
+  expectedComparisonsForProfiles,
+  loadStoredProfile,
+  screenLendersForProfile,
+  storeProfile,
+  type CaseProfileParams,
+  type CaseProfileTag,
+  type LenderScreeningRow,
+} from '@/lib/cases/prd20-lender-screening';
 
 /** Persist current bootstrap-shaped lists so the iframe can paint instantly next load. */
 function persistLiveListsSnapshot(
@@ -556,6 +568,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
   const [uploadModal, setUploadModal] = useState<{ caseId: string } | null>(null);
   const [importClientsOpen, setImportClientsOpen] = useState(false);
   const [editClientId, setEditClientId] = useState<string | null>(null);
+  const [feedbackClientId, setFeedbackClientId] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [demoUnreadNotifIds, setDemoUnreadNotifIds] = useState<string[]>(() =>
     DEMO_NOTIFICATIONS.map((n) => n.id),
@@ -816,6 +829,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         selectedRate?: number;
         selectedFee?: number;
         adviserNotes?: string;
+        comparisonNote?: string | null;
         loanAmount?: number;
         propertyValue?: number;
         termYears?: number;
@@ -2942,16 +2956,26 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               : filePayload.mimeType;
           const file = new File([bytes], filePayload.name, { type: inferredMime || filePayload.mimeType });
 
+          // PRD-26 FR-2: pass applicant target through to extract API (defaults CLIENT1).
+          const applicantRaw = data.applicant;
+          const applicant =
+            applicantRaw === 'CLIENT1' || applicantRaw === 'CLIENT2' || applicantRaw === 'JOINT'
+              ? applicantRaw
+              : undefined;
+
           const result = await aiApi.extractFactFind(token, {
             file,
             caseId: typeof data.caseId === 'string' ? data.caseId : undefined,
             documentCategory: filePayload.documentCategory,
+            ...(applicant ? { applicant } : {}),
           });
 
           replyAutofill({
             success: true,
             extracted: result.data.extracted,
             fieldsFound: result.data.fieldsFound,
+            applicant: result.data.applicant ?? applicant ?? 'CLIENT1',
+            nameMatch: result.data.nameMatch ?? null,
           });
         } catch (err) {
           replyAutofill({
@@ -2971,6 +2995,32 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
 
       if (data?.type === 'ko:edit-client' && typeof data.clientId === 'string') {
         if (isAdmin) setEditClientId(data.clientId);
+        return;
+      }
+
+      if (data?.type === 'ko:view-client-feedback' && typeof data.clientId === 'string') {
+        setFeedbackClientId(data.clientId);
+        return;
+      }
+
+      if (data?.type === 'ko:case-survey' && data.requestId != null && typeof data.caseId === 'string') {
+        const replySurvey = (body: Record<string, unknown>) => {
+          iframeWindow.postMessage(
+            { type: 'ko:case-survey-result', requestId: data.requestId, caseId: data.caseId, ...body },
+            window.location.origin,
+          );
+        };
+        try {
+          const token = await getCachedSessionToken(getToken);
+          if (!token) throw new Error('Not authenticated');
+          const result = await casesApi.getSurvey(token, String(data.caseId));
+          replySurvey({ success: true, survey: result.data.survey });
+        } catch (err) {
+          replySurvey({
+            success: false,
+            error: formatApiError(err, { fallback: 'Could not load survey status.' }),
+          });
+        }
         return;
       }
 
@@ -4772,9 +4822,9 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const liveCase = (idoc.defaultView as any)?.cases?.[caseId];
     const liveProducts = Array.isArray(liveCase?.productsConsidered) ? liveCase.productsConsidered : [];
+    // PRD-20: research tick requires a recommended product only; 3+ comparison is advisory.
     const researchReady =
       apiStage === 'RESEARCH' &&
-      liveProducts.length >= 3 &&
       (liveProducts.some((product: { isSelected?: boolean }) => product?.isSelected) ||
         Boolean(liveCase?.selectedProduct));
     steps.forEach((stepEl, i) => {
@@ -4882,6 +4932,20 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     try {
       const token = await getCachedSessionToken(() => getTokenRef.current());
       if (!token) throw new Error('Not authenticated');
+
+      // PRD-20: flush an unsaved comparison shortfall note before Research → Application.
+      if (next.toStage === 'DIP') {
+        const pendingNote = iframeRef.current?.contentDocument
+          ?.querySelector<HTMLTextAreaElement>('[data-ko-comparison-note]')
+          ?.value.trim();
+        if (pendingNote && pendingNote !== (caseDetailRef.current[caseId]?.comparisonNote ?? '').trim()) {
+          const saved = await casesApi.update(token, caseId, { comparisonNote: pendingNote });
+          if (caseDetailRef.current[caseId]) {
+            caseDetailRef.current[caseId].comparisonNote = saved.data.comparisonNote ?? null;
+          }
+          applyUpdatedCaseToCache(queryClient, saved.data);
+        }
+      }
 
       const advanced = await complianceApi.advanceStage(token, {
         caseId,
@@ -5041,6 +5105,28 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
 
     let lenderSelect: ReturnType<typeof mountLenderSelect> | null = null;
 
+    // PRD-20 Phase 2 FE state (fixtures until screen-lenders API ships).
+    const storedProfile = loadStoredProfile(caseId);
+    let profileTags: CaseProfileTag[] = storedProfile?.tags?.length
+      ? storedProfile.tags
+      : [];
+    let profileParams: CaseProfileParams = {
+      incomeMultiple: storedProfile?.params?.incomeMultiple ?? 6,
+      clientAge: storedProfile?.params?.clientAge ?? 52,
+    };
+    let screeningRows: LenderScreeningRow[] = screenLendersForProfile(
+      profileTags.length ? profileTags : ['STANDARD'],
+      profileParams,
+    );
+
+    const syncScreeningAdded = (products: ProductConsidered[]) => {
+      const names = new Set(products.map((p) => p.lenderName.trim().toLowerCase()));
+      screeningRows = screeningRows.map((row) => ({
+        ...row,
+        added: names.has(row.lender.trim().toLowerCase()) || row.added,
+      }));
+    };
+
     const refresh = async () => {
       lenderSelect?.destroy();
       lenderSelect = null;
@@ -5055,11 +5141,19 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         const notes = caseRes.data.adviserNotes ?? '';
         const hasNotes = notes.trim().length > 0 || (caseRes.data.notes?.length ?? 0) > 0;
         const selectedCount = products.filter((p) => p.isSelected).length;
+        const comparisonNote = (caseRes.data.comparisonNote ?? '').trim();
         const isPt =
           caseRes.data.type === 'PRODUCT_TRANSFER' ||
           mountTarget.getAttribute('data-ko-pt-research') === '1';
         const existingProduct = existingProductInputToDraft(caseRes.data.existingProduct);
-        const ready = products.length >= 1 && selectedCount >= 1;
+        // PRD-20: only a recommended product is mandatory; <3 comparison is advisory (+ note on advance).
+        const ready = selectedCount >= 1 || Boolean(caseRes.data.selectedProduct?.trim());
+        syncScreeningAdded(products);
+        const comparisonTarget = isPt
+          ? 1
+          : expectedComparisonsForProfiles(profileTags.length ? profileTags : ['STANDARD']);
+        const needsComparisonNote = !isPt && products.length < comparisonTarget && ready;
+        const hasComparisonNote = comparisonNote.length > 0;
 
         caseDetailRef.current[caseId] = {
           ...caseDetailRef.current[caseId],
@@ -5068,6 +5162,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           selectedRate: caseRes.data.selectedRate,
           selectedFee: caseRes.data.selectedFee,
           adviserNotes: caseRes.data.adviserNotes,
+          comparisonNote: caseRes.data.comparisonNote ?? null,
           stage: caseRes.data.stage,
         };
         paintOverviewLenderRow(panel.ownerDocument, caseId, caseRes.data.selectedLender);
@@ -5096,12 +5191,12 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               ]
             : [
                 {
-                  ok: products.length >= 1,
-                  label: `At least 1 lender product recorded (${products.length})`,
+                  ok: ready,
+                  label: 'Recommended product selected',
                 },
                 {
-                  ok: selectedCount >= 1,
-                  label: 'Recommended product selected',
+                  ok: products.length >= comparisonTarget,
+                  label: `${comparisonTarget}+ products compared (${products.length}/${comparisonTarget}) — advisory`,
                 },
                 {
                   ok: hasNotes,
@@ -5118,11 +5213,25 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
         paintOutstandingRequests(panel.ownerDocument, caseId);
         wireComplianceRequestButtons(panel.ownerDocument, caseId);
 
-        const selectedProduct = products.find((p) => p.isSelected) ?? products[0];
-        const rows =
+        const selectedProduct =
+          products.find((p) => p.isSelected) ??
+          (caseRes.data.selectedProduct
+            ? products.find(
+                (p) =>
+                  p.productName === caseRes.data.selectedProduct &&
+                  (!caseRes.data.selectedLender || p.lenderName === caseRes.data.selectedLender),
+              )
+            : undefined) ??
+          products[0];
+        const selectedSummary = ready
+          ? `${selectedProduct?.lenderName ?? caseRes.data.selectedLender ?? 'Lender'} · ${
+              selectedProduct?.productName ?? caseRes.data.selectedProduct ?? 'Recommended product'
+            }${selectedProduct?.rate != null ? ` (${selectedProduct.rate}%)` : ''} selected.`
+          : 'Required before moving to Application or generating a report.';
+        const productRowsHtml =
           products.length === 0
-            ? `<p style="margin:0 0 12px;font-size:13px;color:#a1a1aa">No products recorded yet. Add at least 1 product before advancing past Research.</p>`
-            : `<div style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px">${products
+            ? `<div style="padding:20px;text-align:center;border:1px dashed #E4E4E7;border-radius:12px;color:#71717A;font-size:13px">No products recorded yet. Add at least one recommended product to unlock Application.</div>`
+            : `<div style="display:flex;flex-direction:column;gap:10px">${products
                 .map((p) => renderProductRow(p, esc))
                 .join('')}</div>`;
 
@@ -5275,20 +5384,58 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           </div>
         `
           : `
-          <h3 style="margin:0 0 6px;font-family:'Syne',sans-serif;font-size:15px;font-weight:700;color:#18181b">Products considered</h3>
-          <p style="margin:0 0 14px;font-size:12px;color:#71717a;line-height:1.45">
-            Record market research options here${apiStage === 'FACT_FIND' ? ' before advancing to Research' : ''}.
-            The research tick is set from <strong>3+ products</strong> and one <strong>selected</strong> product.
-            Adviser notes stay on the case and do not block Application.
-            ${ready ? '<span style="color:#0F6E56;font-weight:600"> Ready to advance.</span>' : ''}
-          </p>
-          <ul class="cd-comp-checklist" style="margin:0 0 14px;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px">
-            <li style="display:flex;align-items:center;gap:8px;font-size:13px;color:#18181b"><input type="checkbox" disabled ${products.length >= 3 ? 'checked' : ''} aria-label="At least 3 products recorded"> At least 3 products recorded (${products.length}/3)</li>
-            <li style="display:flex;align-items:center;gap:8px;font-size:13px;color:#18181b"><input type="checkbox" disabled ${selectedCount >= 1 ? 'checked' : ''} aria-label="Recommended product selected"> Recommended product selected</li>
-            <li style="display:flex;align-items:center;gap:8px;font-size:13px;color:#71717a"><input type="checkbox" disabled ${hasNotes ? 'checked' : ''} aria-label="Adviser notes on the case"> Adviser notes on the case</li>
-          </ul>
-          ${rows}
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div>
+              <h3 style="margin:0;font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:#18181b">Research Stage — Recommended vs Comparison Products</h3>
+              <p style="margin:4px 0 0;font-size:13px;color:#52525B;line-height:1.45">
+                Only the recommended product is required to move to Application or generate a suitability report. Comparing 3+ products is encouraged as an advisory check.
+                ${ready && (!needsComparisonNote || hasComparisonNote) ? '<span style="color:#0F6E56;font-weight:600"> Ready to advance.</span>' : ''}
+              </p>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
+              <div style="border-radius:12px;padding:14px 16px;border:1.5px solid ${ready ? '#ABEFC6' : '#FECACA'};background:${ready ? '#F5FDF8' : '#FEF2F2'};display:flex;align-items:flex-start;gap:12px">
+                <span style="width:24px;height:24px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;background:${ready ? '#16A34A' : '#DC2626'}">${ready ? '✓' : '!'}</span>
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <strong style="font-size:13.5px;color:#18181b">Recommended product selected</strong>
+                    <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:${ready ? '#ECFDF3' : '#FEF2F2'};color:${ready ? '#027A48' : '#B91C1C'};border:1px solid ${ready ? '#ABEFC6' : '#FECACA'}">Required</span>
+                  </div>
+                  <p style="margin:3px 0 0;font-size:12.5px;color:${ready ? '#52525B' : '#7F1D1D'}">${esc(selectedSummary)}</p>
+                </div>
+              </div>
+              <div style="border-radius:12px;padding:14px 16px;border:1.5px solid #FDE68A;background:#FFFBEB;display:flex;align-items:flex-start;gap:12px">
+                <span style="width:24px;height:24px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;background:#D97706">i</span>
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <strong style="font-size:13.5px;color:#18181b">${comparisonTarget}+ products compared (${products.length}/${comparisonTarget})</strong>
+                    <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A">Recommended (Advisory)</span>
+                  </div>
+                  <p style="margin:3px 0 0;font-size:12.5px;color:#78350F">Encouraged where suitable alternatives exist, but no longer blocks advancing.${profileTags.includes('ADVERSE_CREDIT') ? ' Adverse credit profile expects 1 comparison.' : ''}</p>
+                </div>
+              </div>
+            </div>
+            ${
+              needsComparisonNote
+                ? `<div data-ko-comparison-note-box style="border-radius:14px;padding:16px 18px;background:#FFFBEB;border:1.5px solid #F59E0B;display:flex;flex-direction:column;gap:10px">
+                    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+                      <strong style="font-size:14px;color:#92400E">⚠ Fewer than ${comparisonTarget} products recorded (${products.length} of ${comparisonTarget} recommended)</strong>
+                      <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A">Advisory · Note required to advance</span>
+                    </div>
+                    <p style="margin:0;font-size:13px;color:#78350F">Add a short note on why fewer than 3 products were compared (this explanation appears in the suitability report).</p>
+                    <textarea data-ko-comparison-note rows="2" placeholder="e.g. Client has a historic default within 24 months; Pepper Money is the only lender whose criteria fit at 75% LTV." style="width:100%;min-height:64px;padding:10px 12px;border-radius:10px;border:1px solid ${hasComparisonNote ? '#E4E4E7' : '#F59E0B'};background:#fff;color:#18181b;font-size:14px;font-family:inherit;resize:vertical">${esc(caseRes.data.comparisonNote ?? '')}</textarea>
+                    <p data-ko-comparison-note-status style="margin:0;font-size:12px;color:#71717a;min-height:16px">${hasComparisonNote ? 'Justification saved on the case.' : 'Required before advancing with fewer than 3 products.'}</p>
+                  </div>`
+                : ''
+            }
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
+                <strong style="font-family:'Syne',sans-serif;font-size:14.5px;color:#18181b">Recorded products (${products.length})</strong>
+                <span style="font-size:12px;color:#71717A">Compliance checklist item: <strong>Recommended product recorded</strong></span>
+              </div>
+              ${productRowsHtml}
+            </div>
+            ${renderPhase2ScreeningHtml(esc, profileTags, profileParams, screeningRows)}
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px">
             <label style="display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:#71717a;grid-column:1/-1;position:relative;z-index:2">Lender
               <div data-ko-lender-select-host></div>
             </label>
@@ -5314,9 +5461,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           <label style="display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;color:#52525b">
             <input data-ko-prod="selected" type="checkbox" /> Mark as recommended product
           </label>
-          <button type="button" data-ko-prod-add style="margin-bottom:8px;padding:8px 14px;background:#A552E4;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Add product</button>
+          <button type="button" data-ko-prod-add style="margin-bottom:8px;min-height:44px;padding:8px 18px;background:#0F6E56;color:#fff;border:none;border-radius:32px;font-size:13px;font-weight:600;cursor:pointer">Add product</button>
           <p style="margin:0 0 8px;font-size:12px;color:#71717a;line-height:1.45">Recommendation notes are in the <strong>Notes</strong> accordion on Overview. They stay with the case and are not required to leave Research.</p>
           <p data-ko-prod-status style="margin:8px 0 0;font-size:12px;color:#71717a;min-height:16px"></p>
+          </div>
         `;
 
         if (apiStage === 'RESEARCH') {
@@ -5340,6 +5488,156 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           statusEl.textContent = text;
           statusEl.style.color = color;
         };
+
+        // PRD-20: persist comparison shortfall justification (required to advance when < 3 products).
+        const comparisonNoteEl = panel.querySelector<HTMLTextAreaElement>('[data-ko-comparison-note]');
+        const comparisonNoteStatus = panel.querySelector<HTMLElement>('[data-ko-comparison-note-status]');
+        if (comparisonNoteEl) {
+          let lastSaved = (caseRes.data.comparisonNote ?? '').trim();
+          const saveComparisonNote = async () => {
+            const next = comparisonNoteEl.value.trim();
+            if (next === lastSaved) return;
+            if (comparisonNoteStatus) {
+              comparisonNoteStatus.textContent = 'Saving justification…';
+              comparisonNoteStatus.style.color = '#f59e0b';
+            }
+            try {
+              const t = await getCachedSessionToken(() => getTokenRef.current());
+              if (!t) throw new Error('Not authenticated');
+              const updated = await casesApi.update(t, caseId, {
+                comparisonNote: next.length > 0 ? next : null,
+              });
+              lastSaved = (updated.data.comparisonNote ?? '').trim();
+              if (caseDetailRef.current[caseId]) {
+                caseDetailRef.current[caseId].comparisonNote = updated.data.comparisonNote ?? null;
+              }
+              applyUpdatedCaseToCache(queryClient, updated.data);
+              pushOpenCaseDetail(updated.data);
+              if (comparisonNoteStatus) {
+                comparisonNoteStatus.textContent = lastSaved
+                  ? 'Justification saved on the case.'
+                  : 'Required before advancing with fewer than 3 products.';
+                comparisonNoteStatus.style.color = '#71717a';
+              }
+              comparisonNoteEl.style.borderColor = lastSaved ? '#E4E4E7' : '#F59E0B';
+            } catch (err) {
+              if (comparisonNoteStatus) {
+                comparisonNoteStatus.textContent = formatApiError(err, {
+                  fallback: 'Could not save comparison note.',
+                });
+                comparisonNoteStatus.style.color = '#DC2626';
+              }
+            }
+          };
+          comparisonNoteEl.addEventListener('blur', () => {
+            void saveComparisonNote();
+          });
+          comparisonNoteEl.addEventListener('keydown', (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+              event.preventDefault();
+              void saveComparisonNote();
+            }
+          });
+        }
+
+        // PRD-20 Phase 2: profile tags, screening actions, override modal (FR-5..FR-7).
+        if (!isPt) {
+          panel.querySelectorAll<HTMLButtonElement>('[data-ko-profile-tag]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const tag = btn.getAttribute('data-ko-profile-tag') as CaseProfileTag | null;
+              if (!tag) return;
+              if (tag === 'STANDARD') {
+                profileTags = profileTags.includes('STANDARD') ? [] : ['STANDARD'];
+              } else {
+                profileTags = profileTags.includes(tag)
+                  ? profileTags.filter((t) => t !== tag)
+                  : [...profileTags.filter((t) => t !== 'STANDARD'), tag];
+              }
+              storeProfile(caseId, profileTags, profileParams);
+              screeningRows = screenLendersForProfile(
+                profileTags.length ? profileTags : ['STANDARD'],
+                profileParams,
+              );
+              void refresh();
+            });
+          });
+
+          panel.querySelector<HTMLInputElement>('[data-ko-income-multiple]')?.addEventListener('change', (event) => {
+            const value = Number((event.target as HTMLInputElement).value);
+            profileParams = {
+              ...profileParams,
+              incomeMultiple: Number.isFinite(value) && value > 0 ? value : 6,
+            };
+            storeProfile(caseId, profileTags, profileParams);
+            screeningRows = screenLendersForProfile(
+              profileTags.length ? profileTags : ['STANDARD'],
+              profileParams,
+            );
+            void refresh();
+          });
+
+          panel.querySelectorAll<HTMLButtonElement>('[data-ko-screen-add]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const idx = Number(btn.getAttribute('data-ko-screen-add'));
+              const row = screeningRows[idx];
+              if (!row) return;
+              btn.disabled = true;
+              setStatus(`Adding ${row.lender}…`, '#f59e0b');
+              try {
+                const t = await getCachedSessionToken(() => getTokenRef.current());
+                if (!t) throw new Error('Not authenticated');
+                await casesApi.createProduct(t, caseId, {
+                  lenderName: row.lender,
+                  productName: 'Screened product — confirm details',
+                  isSelected: false,
+                  reasonNotSelected: row.reason,
+                });
+                screeningRows = screeningRows.map((r, i) =>
+                  i === idx ? { ...r, added: true } : r,
+                );
+                await refresh();
+                setStatus(`${row.lender} added to products considered.`, '#0F6E56');
+              } catch (err) {
+                setStatus(formatApiError(err, { fallback: 'Could not add lender product.' }), '#DC2626');
+                btn.disabled = false;
+              }
+            });
+          });
+
+          panel.querySelectorAll<HTMLButtonElement>('[data-ko-screen-override]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const idx = Number(btn.getAttribute('data-ko-screen-override'));
+              const row = screeningRows[idx];
+              if (!row) return;
+              openPrd20OverrideModal(panel.ownerDocument, row.lender, (reason) => {
+                screeningRows = applyOverride(screeningRows, idx, reason);
+                void (async () => {
+                  try {
+                    const t = await getCachedSessionToken(() => getTokenRef.current());
+                    if (!t) throw new Error('Not authenticated');
+                    await casesApi.createProduct(t, caseId, {
+                      lenderName: row.lender,
+                      productName: 'Override — confirm product details',
+                      isSelected: false,
+                      reasonNotSelected: `Override: ${reason}`,
+                    });
+                    screeningRows = screeningRows.map((r, i) =>
+                      i === idx ? { ...r, added: true } : r,
+                    );
+                    await refresh();
+                    setStatus(`Override saved for ${row.lender}.`, '#0F6E56');
+                  } catch (err) {
+                    setStatus(
+                      formatApiError(err, { fallback: 'Override recorded locally; could not add product.' }),
+                      '#DC2626',
+                    );
+                    void refresh();
+                  }
+                })();
+              });
+            });
+          });
+        }
 
         // PRD-25: keep accordion checklist + Ready badge in sync after product save.
         if (isPt) {
@@ -5517,6 +5815,156 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     await refresh();
   }
 
+  function renderPhase2ScreeningHtml(
+    esc: (s: string) => string,
+    tags: CaseProfileTag[],
+    params: CaseProfileParams,
+    rows: LenderScreeningRow[],
+  ) {
+    const chip = (tag: CaseProfileTag, label: string) => {
+      const active = tags.includes(tag);
+      return `<button type="button" data-ko-profile-tag="${tag}" class="ko-profile-chip" style="min-height:44px;padding:0 14px;border-radius:999px;border:1.5px solid ${active ? '#9333EA' : '#E4E4E7'};background:${active ? '#FAF5FF' : '#fff'};color:${active ? '#7E22CE' : '#52525B'};font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap">${esc(label)}</button>`;
+    };
+    const outcomePill = (outcome: LenderScreeningRow['outcome']) => {
+      if (outcome === 'ELIGIBLE') {
+        return '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6;white-space:nowrap">✓ Eligible</span>';
+      }
+      if (outcome === 'DISCARDED') {
+        return '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#FEF2F2;color:#B91C1C;border:1px solid #FECACA;white-space:nowrap">✕ Discarded</span>';
+      }
+      if (outcome === 'OVERRIDDEN') {
+        return '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#EFF6FF;color:#1D4ED8;border:1px solid #BFDBFE;white-space:nowrap">⇄ Overridden</span>';
+      }
+      return '<span style="display:inline-flex;align-items:center;gap:5px;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A;white-space:nowrap">? Unknown</span>';
+    };
+    const bodyRows = rows
+      .map((r, i) => {
+        const action =
+          r.outcome === 'ELIGIBLE' || r.outcome === 'OVERRIDDEN'
+            ? r.added
+              ? '<span style="font-size:12px;font-weight:700;color:#0F6E56">Added ✓</span>'
+              : `<button type="button" data-ko-screen-add="${i}" style="min-height:36px;padding:0 12px;border:1px solid #E4E4E7;border-radius:10px;background:#fff;font-size:12px;font-weight:600;cursor:pointer">+ Add to products</button>`
+            : r.outcome === 'DISCARDED'
+              ? `<button type="button" data-ko-screen-override="${i}" style="min-height:36px;padding:0 12px;border:1px solid #E4E4E7;border-radius:10px;background:#fff;font-size:12px;font-weight:600;cursor:pointer">Override discard</button>`
+              : '<span style="font-size:12px;color:#71717A">Verify manually</span>';
+        return `<tr>
+          <td style="padding:13px 14px;border-bottom:1px solid #F4F4F5;font-weight:700;color:#18181b;vertical-align:middle">${esc(r.lender)}</td>
+          <td style="padding:13px 14px;border-bottom:1px solid #F4F4F5;vertical-align:middle">${outcomePill(r.outcome)}</td>
+          <td style="padding:13px 14px;border-bottom:1px solid #F4F4F5;color:#52525B;vertical-align:middle;font-size:13px">${esc(r.reason)}</td>
+          <td style="padding:13px 14px;border-bottom:1px solid #F4F4F5;color:#71717A;white-space:nowrap;vertical-align:middle;font-size:12.5px">${esc(r.asOf)}</td>
+          <td style="padding:13px 14px;border-bottom:1px solid #F4F4F5;vertical-align:middle">${action}</td>
+        </tr>`;
+      })
+      .join('');
+    const reportLines = discardedReportLines(rows);
+    const reportHtml = reportLines.length
+      ? reportLines.map((line) => `<li>${esc(line)}</li>`).join('')
+      : '<li>No lenders excluded under the current profile.</li>';
+    const showMultiple = tags.includes('HIGH_INCOME_MULTIPLE');
+
+    return `<div data-ko-phase2-screening style="margin-top:8px;padding:20px;border:1px solid rgba(13,31,26,0.09);border-radius:16px;background:#fff;display:flex;flex-direction:column;gap:16px;box-shadow:0 1px 3px rgba(0,0,0,0.04)">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:10px">
+        <div>
+          <h3 style="margin:0;font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:#18181b">Case Profile &amp; Deterministic Lender Screening</h3>
+          <p style="margin:4px 0 0;font-size:13px;color:#52525B;line-height:1.45">Declare specialist client profiles to filter the lender directory and record why lenders were excluded for the suitability file.</p>
+        </div>
+        <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#FAF5FF;color:#7E22CE;border:1px solid #E9D5FF">Phase 2 · Niche filter</span>
+      </div>
+      <div>
+        <div style="font-size:12.5px;font-weight:700;color:#52525B;margin-bottom:8px">Case profile tags (multi-select)</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${chip('STANDARD', 'Standard (3 recommended)')}
+          ${chip('ADVERSE_CREDIT', 'Adverse credit (1 recommended)')}
+          ${chip('HIGH_INCOME_MULTIPLE', 'High income multiple')}
+          ${chip('INTEREST_ONLY', 'Interest-only')}
+          ${chip('FOREIGN_NATIONAL', 'Foreign national')}
+        </div>
+      </div>
+      <div data-ko-mult-strip style="display:${showMultiple ? 'flex' : 'none'};flex-wrap:wrap;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:#FAF5FF;border:1px solid #E9D5FF">
+        <label style="font-size:13px;font-weight:700;color:#7E22CE" for="ko-prd20-mult">Required income multiple:</label>
+        <input id="ko-prd20-mult" data-ko-income-multiple type="number" step="0.5" value="${esc(String(params.incomeMultiple ?? 6))}" style="width:96px;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid #E4E4E7;background:#fff;color:#18181b;font-size:14px" />
+        <span style="font-size:12.5px;color:#52525B">Client age: <strong>${esc(String(params.clientAge ?? 52))}</strong> · Clean credit · Screening against verified lender criteria</span>
+      </div>
+      <div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+          <strong style="font-family:'Syne',sans-serif;font-size:14.5px;color:#18181b">Lender screening results</strong>
+          <span style="font-size:12px;color:#71717A">Criteria verified as of <strong>01 Dec 2026</strong> · Deterministic rules (no AI guesswork)</span>
+        </div>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;font-size:13px">
+            <thead>
+              <tr>
+                <th style="text-align:left;font-size:11px;font-weight:600;color:#A1A1AA;text-transform:uppercase;padding:11px 14px;border-bottom:1px solid #F0F0F2;background:#FAFAFA;white-space:nowrap">Lender</th>
+                <th style="text-align:left;font-size:11px;font-weight:600;color:#A1A1AA;text-transform:uppercase;padding:11px 14px;border-bottom:1px solid #F0F0F2;background:#FAFAFA;white-space:nowrap">Outcome</th>
+                <th style="text-align:left;font-size:11px;font-weight:600;color:#A1A1AA;text-transform:uppercase;padding:11px 14px;border-bottom:1px solid #F0F0F2;background:#FAFAFA;white-space:nowrap">Stored Rule Reason</th>
+                <th style="text-align:left;font-size:11px;font-weight:600;color:#A1A1AA;text-transform:uppercase;padding:11px 14px;border-bottom:1px solid #F0F0F2;background:#FAFAFA;white-space:nowrap">Rules As Of</th>
+                <th style="text-align:left;font-size:11px;font-weight:600;color:#A1A1AA;text-transform:uppercase;padding:11px 14px;border-bottom:1px solid #F0F0F2;background:#FAFAFA;white-space:nowrap">Action</th>
+              </tr>
+            </thead>
+            <tbody>${bodyRows}</tbody>
+          </table>
+        </div>
+      </div>
+      <div style="border:1px solid #E4E4E7;border-radius:12px;background:#FAFAFA;padding:16px 18px;display:flex;flex-direction:column;gap:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-family:'Syne',sans-serif;font-size:14px;color:#18181b">Suitability Report Preview — "Lenders considered and discarded"</strong>
+          <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6">Verbatim from screening log</span>
+        </div>
+        <ul style="margin:0;padding-left:18px;font-size:13px;color:#52525B;display:flex;flex-direction:column;gap:4px">${reportHtml}</ul>
+      </div>
+    </div>`;
+  }
+
+  function openPrd20OverrideModal(
+    idoc: Document,
+    lenderName: string,
+    onSave: (reason: string) => void,
+  ) {
+    idoc.getElementById('ko-prd20-override')?.remove();
+    const wrap = idoc.createElement('div');
+    wrap.id = 'ko-prd20-override';
+    wrap.style.cssText =
+      'position:fixed;inset:0;z-index:920;background:rgba(13,31,26,.52);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px';
+    wrap.innerHTML = `<div role="dialog" aria-modal="true" aria-labelledby="ko-prd20-override-title" style="width:min(480px,100%);background:#fff;border-radius:20px;box-shadow:0 24px 60px rgba(13,31,26,.28);overflow:hidden;font-family:'DM Sans',sans-serif">
+      <div style="padding:18px 22px 14px;border-bottom:1px solid #F0F0F2;display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <h2 id="ko-prd20-override-title" style="margin:0;font-family:'Syne',sans-serif;font-size:18px;font-weight:700;color:#18181b">Override discarded lender</h2>
+        <button type="button" data-ko-ov-close style="min-width:44px;min-height:44px;border-radius:999px;border:none;background:#F4F4F5;color:#52525B;font-size:18px;cursor:pointer">×</button>
+      </div>
+      <div style="padding:18px 22px;display:flex;flex-direction:column;gap:14px">
+        <p style="margin:0;font-size:13px;color:#52525B">You are overriding the automated discard for <strong>${lenderName.replace(/</g, '&lt;')}</strong>. State the broker rationale — this will be recorded in the screening audit trail and suitability report.</p>
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:700;margin-bottom:6px" for="ko-prd20-ov-reason">Mandatory override reason <span style="color:#DC2626">*</span></label>
+          <textarea id="ko-prd20-ov-reason" rows="3" placeholder="e.g. BDM confirmed exception in writing on 03 Dec 2026 based on satisfied telecom default under £250." style="width:100%;min-height:88px;padding:10px 12px;border-radius:10px;border:1px solid #E4E4E7;background:#fff;color:#18181b;font-size:14px;font-family:inherit;resize:vertical"></textarea>
+          <p data-ko-ov-err style="display:none;font-size:12px;font-weight:700;color:#B91C1C;margin:5px 0 0">Please enter a reason to override this discard.</p>
+        </div>
+      </div>
+      <div style="padding:14px 22px;border-top:1px solid #F0F0F2;background:#FAFAFA;display:flex;justify-content:flex-end;gap:10px">
+        <button type="button" data-ko-ov-close style="min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #E4E4E7;background:#fff;color:#18181b;font-size:13px;font-weight:600;cursor:pointer">Cancel</button>
+        <button type="button" data-ko-ov-save style="min-height:44px;padding:0 20px;border-radius:32px;border:none;background:#0F6E56;color:#fff;font-size:14px;font-weight:600;cursor:pointer">Save override &amp; add</button>
+      </div>
+    </div>`;
+    const close = () => wrap.remove();
+    wrap.addEventListener('click', (event) => {
+      if (event.target === wrap) close();
+    });
+    wrap.querySelectorAll('[data-ko-ov-close]').forEach((btn) =>
+      btn.addEventListener('click', close),
+    );
+    wrap.querySelector('[data-ko-ov-save]')?.addEventListener('click', () => {
+      const reason = wrap.querySelector<HTMLTextAreaElement>('#ko-prd20-ov-reason')?.value.trim() ?? '';
+      const err = wrap.querySelector<HTMLElement>('[data-ko-ov-err]');
+      if (!reason) {
+        if (err) err.style.display = 'block';
+        wrap.querySelector<HTMLTextAreaElement>('#ko-prd20-ov-reason')?.focus();
+        return;
+      }
+      close();
+      onSave(reason);
+    });
+    idoc.body.appendChild(wrap);
+    wrap.querySelector<HTMLTextAreaElement>('#ko-prd20-ov-reason')?.focus();
+  }
+
   function renderProductRow(p: ProductConsidered, esc: (s: string) => string) {
     const extraBits = [
       p.productType,
@@ -5528,16 +5976,16 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     const rate = p.rate != null ? `${p.rate}%` : '—';
     const fee = p.fee != null ? `£${p.fee}` : '—';
     const selected = p.isSelected
-      ? '<span style="color:#0F6E56;font-weight:700;font-size:11px">SELECTED</span>'
-      : `<button type="button" data-ko-prod-select="${esc(p.id)}" style="padding:4px 8px;border:1px solid #e4e4e7;border-radius:6px;background:#fff;font-size:11px;font-weight:600;cursor:pointer">Select</button>`;
-    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #e4e4e7;border-radius:10px;background:${p.isSelected ? '#F5EEFA' : '#fff'}">
+      ? '<span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6">✓ Recommended</span>'
+      : `<button type="button" data-ko-prod-select="${esc(p.id)}" style="min-height:36px;padding:0 12px;border:1px solid #E4E4E7;border-radius:10px;background:#fff;font-size:12px;font-weight:600;cursor:pointer;color:#18181b">Mark recommended</button>`;
+    return `<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border:1px solid ${p.isSelected ? '#1D9E75' : '#E4E4E7'};border-radius:12px;background:${p.isSelected ? '#F5FBF8' : '#fff'}">
       <div style="min-width:0">
-        <div style="font-size:13px;font-weight:600;color:#18181b">${esc(p.lenderName)} · ${esc(p.productName)}</div>
-        <div style="font-size:12px;color:#71717a;margin-top:2px">Rate ${esc(rate)} · Fee ${esc(fee)}${extraBits ? ` · ${esc(extraBits)}` : ''}</div>
+        <div style="font-family:'Syne',sans-serif;font-size:14.5px;font-weight:700;color:#18181b">${esc(p.lenderName)} — ${esc(p.productName)}</div>
+        <div style="font-size:12.5px;color:#52525B;margin-top:2px">Rate: <strong>${esc(rate)}</strong> · Fee: ${esc(fee)}${extraBits ? ` · ${esc(extraBits)}` : ''}</div>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
         ${selected}
-        <button type="button" data-ko-prod-delete="${esc(p.id)}" style="padding:4px 8px;border:none;background:transparent;color:#a1a1aa;font-size:11px;cursor:pointer">Remove</button>
+        <button type="button" data-ko-prod-delete="${esc(p.id)}" style="min-height:36px;padding:0 10px;border:none;background:transparent;color:#A1A1AA;font-size:12px;font-weight:600;cursor:pointer">Remove</button>
       </div>
     </div>`;
   }
@@ -5974,7 +6422,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
     const dataSourceChecks = [
       { label: 'Fact-Find Complete', checked: Boolean(cachedCase?.factFind?.completedAt) },
       { label: 'Loan & Property Recorded', checked: Boolean(caseSnap?.loanAmount && cachedCase?.propertyValue) },
-      { label: 'Products considered', checked: Boolean(cachedCase?.productsConsidered?.length || caseSnap?.selectedProduct) },
+      { label: 'Recommended product recorded', checked: Boolean(caseSnap?.selectedProduct || caseSnap?.selectedLender || cachedCase?.productsConsidered?.some((p) => p.isSelected)) },
       { label: 'Product selected', checked: Boolean(caseSnap?.selectedProduct || caseSnap?.selectedLender) },
       { label: 'Adviser notes recorded', checked: Boolean(caseSnap?.adviserNotes?.trim()) },
     ];
@@ -6140,6 +6588,32 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           }}
         />
       )}
+      {feedbackClientId ? (
+        <ClientFeedbackModal
+          clientId={feedbackClientId}
+          clientName={(() => {
+            const client = clientsDataRef.current.find((row) => row.id === feedbackClientId);
+            if (!client) return undefined;
+            if (client.clientType === 'COMPANY') return client.companyName || client.firstName;
+            return [client.firstName, client.lastName].filter(Boolean).join(' ');
+          })()}
+          onClose={() => setFeedbackClientId(null)}
+          onOpenCase={(caseId) => {
+            setFeedbackClientId(null);
+            selectTab('cases');
+            void (async () => {
+              try {
+                const token = await getCachedSessionToken(getToken);
+                if (!token) return;
+                const res = await casesApi.get(token, caseId);
+                pushOpenCaseDetail(res.data);
+              } catch {
+                // Keep feedback closed; case open failures surface on next Cases visit.
+              }
+            })();
+          }}
+        />
+      ) : null}
       {uploadModal && (
         <IframeUploadModal
           caseId={uploadModal.caseId || null}

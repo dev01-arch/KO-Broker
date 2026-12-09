@@ -14,6 +14,8 @@ const isPublicRoute = createRouteMatcher([
   '/adviser/invite(.*)',
   // API docs — public reference, no auth required.
   '/api-docs(.*)',
+  // Local demo / QA fixtures (PRD-26 autofill sample PDFs).
+  '/fixtures(.*)',
   // Handlers enforce auth — never redirect /api to sign-in (cross-origin SPA).
   '/api/(.*)',
 ]);
@@ -90,7 +92,7 @@ export default clerkMiddleware(
 
 export const config = {
   matcher: [
-    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
+    '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest|pdf)).*)',
     '/(api|trpc)(.*)',
     '/__clerk/(.*)',
   ],

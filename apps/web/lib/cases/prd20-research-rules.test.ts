@@ -47,8 +47,17 @@ describe('PRD-20 research-rules (BR-1, BR-5)', () => {
 
     const zeroProducts = evaluateResearch({ productsConsidered: [] });
     assert.equal(zeroProducts.hasSelectedProduct, false);
-    assert.equal(zeroProducts.blocking.length, 2);
+    assert.equal(zeroProducts.blocking.length, 1);
+    assert.match(zeroProducts.blocking[0]!, /selected product must be confirmed/i);
     assert.equal(zeroProducts.advisory.length, 1);
+
+    const oneUnselected = evaluateResearch({
+      productsConsidered: [{ isSelected: false }],
+      comparisonNote: null,
+    });
+    assert.equal(oneUnselected.hasSelectedProduct, false);
+    assert.deepEqual(oneUnselected.blocking, ['A selected product must be confirmed.']);
+    assert.equal(oneUnselected.advisory.length, 1);
 
     const oneWithoutNote = evaluateResearch({
       productsConsidered: [{ isSelected: true }],

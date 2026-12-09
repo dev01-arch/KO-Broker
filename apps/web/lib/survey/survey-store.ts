@@ -225,10 +225,12 @@ async function defaultNotifyLowScoreAdviser(input: {
 }
 
 const defaultSurveyStoreDeps: SurveyStoreDeps = {
+  // Explicit select avoids schema fields the live DB may not have migrated yet (e.g. profileTags).
   findCaseForSend: (orgId, caseId) =>
     prisma.case.findFirst({
       where: { id: caseId, orgId },
-      include: {
+      select: {
+        id: true,
         client: { select: { id: true, firstName: true, email: true } },
         factFind: { select: { clientPreferences: true } },
         organisation: { select: { name: true } },
@@ -237,9 +239,14 @@ const defaultSurveyStoreDeps: SurveyStoreDeps = {
   findFactFindByToken: (token) =>
     prisma.factFind.findFirst({
       where: { clientPreferences: { path: ['surveyAccess', 'token'], equals: token } },
-      include: {
+      select: {
+        id: true,
+        caseId: true,
+        clientPreferences: true,
         case: {
-          include: {
+          select: {
+            orgId: true,
+            clientId: true,
             organisation: { select: { name: true } },
             client: { select: { firstName: true, lastName: true } },
           },

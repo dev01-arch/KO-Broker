@@ -12,6 +12,7 @@ import {
   CreditCard,
   Landmark,
   Loader2,
+  Activity,
   LogOut,
   Phone,
   Settings,
@@ -46,7 +47,13 @@ import {
 /** Hidden from the UI — code retained for future admin tooling. */
 const SHOW_ARCHIVED_SECTIONS = false;
 
-export type SettingsSection = 'organization' | 'lenders' | 'messaging' | 'billing' | 'account';
+export type SettingsSection =
+  | 'organization'
+  | 'lenders'
+  | 'messaging'
+  | 'billing'
+  | 'system'
+  | 'account';
 
 const SETTINGS_SECTIONS: {
   id: SettingsSection;
@@ -82,6 +89,13 @@ const SETTINGS_SECTIONS: {
     icon: Bell,
     containerBg: '#F0FDF4',
     iconColor: '#16A34A',
+  },
+  {
+    id: 'system',
+    label: 'System status',
+    icon: Activity,
+    containerBg: '#EEF2FF',
+    iconColor: '#4F46E5',
   },
   {
     id: 'account',
@@ -166,7 +180,12 @@ export function IntegrationsSettingsPanel({
   // Advisers only see Messaging + Account. Hide team/billing unless confirmed ADMIN.
   // While role is unknown, keep admin sections visible if we started on them (avoids flicker).
   const visibleSettingsSections = SETTINGS_SECTIONS.filter((section) => {
-    if (section.id === 'organization' || section.id === 'billing' || section.id === 'lenders') {
+    if (
+      section.id === 'organization' ||
+      section.id === 'billing' ||
+      section.id === 'lenders' ||
+      section.id === 'system'
+    ) {
       return !roleReady || isAdmin;
     }
     return true;
@@ -185,6 +204,7 @@ export function IntegrationsSettingsPanel({
       sectionParam === 'lenders' ||
       sectionParam === 'messaging' ||
       sectionParam === 'billing' ||
+      sectionParam === 'system' ||
       sectionParam === 'account'
     ) {
       return sectionParam;
@@ -241,7 +261,8 @@ export function IntegrationsSettingsPanel({
     if (
       activeSection === 'organization' ||
       activeSection === 'billing' ||
-      activeSection === 'lenders'
+      activeSection === 'lenders' ||
+      activeSection === 'system'
     ) {
       setActiveSection('messaging');
     }
@@ -970,7 +991,6 @@ export function IntegrationsSettingsPanel({
           </div>
         </div>
       </section>
-      <SystemStatusPanel />
     </>
   ) : null;
 
@@ -995,6 +1015,8 @@ export function IntegrationsSettingsPanel({
         );
       case 'messaging':
         return messagingSection;
+      case 'system':
+        return <SystemStatusPanel />;
       case 'account':
         return accountSection;
     }

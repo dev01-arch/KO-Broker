@@ -279,6 +279,8 @@ export async function handleFactFindExtraction(
 
     return NextResponse.json({ success: true, data: result }, { status: 200 });
   } catch (error) {
+    const message =
+      error instanceof Error ? error.message : 'An unexpected error occurred during extraction';
     deps.logTelemetry({
       channel,
       orgId,
@@ -287,10 +289,10 @@ export async function handleFactFindExtraction(
       applicant,
       fieldsFound: 0,
       outcome: 'error',
+      errorMessage: message.slice(0, 240),
       durationMs: Date.now() - start,
     });
-    const message =
-      error instanceof Error ? error.message : 'An unexpected error occurred during extraction';
+    console.error('[FactFindExtract] EXTRACTION_FAILED', message);
     return apiError('EXTRACTION_FAILED', message, 500);
   }
 }

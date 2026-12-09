@@ -1050,11 +1050,20 @@ tbody tr:hover td{background:var(--surface)}
 #tab-case-detail .cd-doc-helper .cd-inline-edit-link{background:none;border:none;padding:4px 2px;color:#0F6E56;font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer;font-family:'DM Sans',sans-serif}
 #tab-case-detail .cd-doc-actions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;flex-shrink:0}
 #tab-case-detail .cd-doc-row-status{font-family:'DM Sans',sans-serif;font-size:12px;color:#71717a;margin-right:4px}
+#tab-case-detail .cd-doc-sub{font-size:12.5px;color:#71717a;margin-top:2px;line-height:1.4}
+#tab-case-detail .cd-survey-status{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:11.5px;font-weight:700;margin-right:4px;white-space:nowrap;border:1px solid #E4E4E7;background:#F4F4F5;color:#52525B}
+#tab-case-detail .cd-survey-status--grey{background:#F4F4F5;color:#52525B;border-color:#E4E4E7}
+#tab-case-detail .cd-survey-status--blue{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE}
+#tab-case-detail .cd-survey-status--green{background:#ECFDF3;color:#027A48;border-color:#ABEFC6}
+#tab-case-detail .cd-survey-status--amber{background:#FFFBEB;color:#92400E;border-color:#FDE68A}
 #tab-case-detail .cd-doc-send{min-height:44px;padding:0 14px;border-radius:8px;border:1px solid #E4E4E7;background:#fff;color:#18181b;font-family:'DM Sans',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:border-color .15s,color .15s,background .15s}
 #tab-case-detail .cd-doc-send:hover:not(:disabled){border-color:#1D9E75;color:#0F6E56}
 #tab-case-detail .cd-doc-send--generate{border-color:#5DCAA5;background:#E1F5EE;color:#0F6E56}
 #tab-case-detail .cd-doc-send--generate:hover:not(:disabled){border-color:#1D9E75;background:#d5f0e6;color:#085041}
+#tab-case-detail .cd-doc-send--secondary{background:#fff}
 #tab-case-detail .cd-doc-send:disabled{background:#F4F4F5;border-color:#E4E4E7;color:#A1A1AA;cursor:not-allowed}
+.cl-feedback-btn{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid #E4E4E7;background:#fff;color:#0F6E56;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit}
+.cl-feedback-btn:hover{border-color:#1D9E75;background:#F4FBF8}
 #tab-case-detail .cd-doc-row--dip{background:#F8FAFC;border-radius:12px;padding:10px 12px;border:1px solid #E2E8F0;margin:4px 0}
 #tab-case-detail .cd-doc-label-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #tab-case-detail .cd-dip-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:#F1F5F9;border:1px solid #CBD5E1;color:#334155;font-family:'DM Sans',sans-serif;font-size:10.5px;font-weight:700;white-space:nowrap}
@@ -1155,18 +1164,20 @@ tbody tr:hover td{background:var(--surface)}
 #tab-case-detail .cd-comp-pill--open{cursor:pointer}
 #tab-case-detail .cd-comp-pill--open:hover{box-shadow:0 0 0 2px var(--pill-border,#cba6ea)}
 #tab-case-detail .cd-comp-pill--open:disabled{opacity:.6;cursor:default}
-.ko-stage-gate{position:fixed;inset:0;z-index:900;background:rgba(13,31,26,.45);display:flex;align-items:center;justify-content:center;padding:20px}
-.ko-stage-gate-card{width:min(560px,100%);background:#fff;border-radius:18px;box-shadow:0 24px 60px rgba(24,24,27,.25);overflow:hidden;font-family:'DM Sans',sans-serif}
-.ko-stage-gate-head{display:flex;justify-content:space-between;gap:12px;padding:18px 20px 14px;border-bottom:1px solid #E4E4E7}
-.ko-stage-gate-head h3{margin:0;font-family:'Syne',sans-serif;font-size:22px;font-weight:700;color:#18181B;line-height:1.25}
-.ko-stage-gate-head p{margin:6px 0 0;font-size:14px;line-height:1.5;color:#71717A}
-.ko-stage-gate-close{appearance:none;border:0;background:transparent;color:#71717A;font-size:18px;line-height:1;cursor:pointer;padding:4px}
-.ko-stage-gate-list{padding:16px 20px;display:flex;flex-direction:column;gap:10px;max-height:360px;overflow:auto}
-.ko-stage-gate-item{padding:14px;border-radius:14px;background:#FFFBEF;border:1px solid #FDE68A}
-.ko-stage-gate-item strong{display:block;font-size:14px;color:#92400E}
-.ko-stage-gate-item span{display:block;font-size:13px;line-height:1.45;color:#A16207;margin-top:4px}
-.ko-stage-gate-foot{padding:14px 20px;border-top:1px solid #E4E4E7;display:flex;justify-content:flex-end}
-.ko-stage-gate-ok{height:38px;padding:0 16px;border:0;border-radius:999px;background:#0F6E56;color:#fff;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:700;cursor:pointer}
+.ko-stage-gate{position:fixed;inset:0;z-index:900;background:rgba(13,31,26,.52);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:20px}
+.ko-stage-gate-card{width:min(480px,100%);background:#fff;border-radius:20px;box-shadow:0 24px 60px rgba(13,31,26,.28);overflow:hidden;font-family:'DM Sans',sans-serif}
+.ko-stage-gate-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 22px 14px;border-bottom:1px solid #F0F0F2}
+.ko-stage-gate-head h3{margin:0;font-family:'Syne',sans-serif;font-size:18px;font-weight:700;color:#B91C1C;line-height:1.25}
+.ko-stage-gate-head p{margin:6px 0 0;font-size:13.5px;line-height:1.5;color:#52525B}
+.ko-stage-gate-close{appearance:none;min-width:44px;min-height:44px;border:0;border-radius:999px;background:#F4F4F5;color:#52525B;font-size:18px;line-height:1;cursor:pointer}
+.ko-stage-gate-list{padding:18px 22px;display:flex;flex-direction:column;gap:14px;max-height:360px;overflow:auto}
+.ko-stage-gate-item{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-radius:12px;background:#FEF2F2;border:1.5px solid #FECACA}
+.ko-stage-gate-item-ico{width:24px;height:24px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;background:#DC2626}
+.ko-stage-gate-item strong{display:block;font-size:13.5px;color:#B91C1C}
+.ko-stage-gate-item span{display:block;font-size:12.5px;line-height:1.45;color:#7F1D1D;margin-top:2px}
+.ko-stage-gate-note{margin:0;font-size:12px;color:#71717A;line-height:1.45}
+.ko-stage-gate-foot{padding:14px 22px;border-top:1px solid #F0F0F2;background:#FAFAFA;display:flex;justify-content:flex-end}
+.ko-stage-gate-ok{min-height:44px;padding:0 20px;border:0;border-radius:32px;background:#0F6E56;color:#fff;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:600;cursor:pointer}
 #tab-case-detail .cd-comp-bar{height:6px;border-radius:100px;background:#E8EEF0;overflow:hidden;margin:0 0 18px}
 #tab-case-detail .cd-comp-bar > span{display:block;height:100%;border-radius:100px;background:#619DB3;transition:width .3s ease}
 #tab-case-detail .cd-comp-bar-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 8px}
@@ -2238,6 +2249,8 @@ body.ff-open .dash-main{overflow:hidden!important;height:100%!important;max-heig
 .ff-upload-dropzone.ff-upload-dropzone--amber p{color:#B45309}
 .ff-upload-browse{display:inline-flex;align-items:center;gap:6px;margin-top:14px;padding:8px 14px;border-radius:8px;border:0;background:#0F6E56;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
 .ff-upload-cta{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 14px;border-radius:8px;border:0;background:#DC2626;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.ff-upload-fixtures-hint{margin:12px 0 0;font-size:12px;color:#71717A;line-height:1.45}
+.ff-upload-fixtures-hint a{color:#0F6E56;font-weight:600;text-decoration:underline;text-underline-offset:2px}
 .ff-upload-actions{display:flex;justify-content:space-between;align-items:center;margin-top:14px;gap:12px}
 .ff-upload-empty{font-size:12px;color:#A1A1AA}
 .ff-upload-skip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-radius:8px;border:0;background:#0F6E56;color:#fff;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
@@ -2268,6 +2281,56 @@ body.ff-open .dash-main{overflow:hidden!important;height:100%!important;max-heig
 .ff-credit-preview-cancel{border:1px solid #E4E4E7;background:#fff;color:#52525B}
 .ff-credit-preview-cancel:hover{background:#F4F4F5}
 .ff-credit-preview-continue{border:0;background:#0F6E56;color:#fff}
+/* PRD-26 dual-applicant autofill */
+.ff-who-label{font-size:13px;font-weight:700;color:#18181B;margin:0 0 8px}
+.ff-who-group{display:grid;grid-template-columns:1fr;gap:10px;margin:0 0 14px}
+@media (min-width:640px){.ff-who-group{grid-template-columns:repeat(3,minmax(0,1fr))}}
+.ff-who-btn{min-height:68px;padding:12px 14px;border-radius:12px;border:1.5px solid #E4E4E7;background:#fff;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;font:inherit}
+.ff-who-btn.selected{border-color:#1D9E75;background:#F4FBF8;box-shadow:0 0 0 3px rgba(29,158,117,.14)}
+.ff-who-role{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#71717A}
+.ff-who-btn.selected .ff-who-role{color:#0F6E56}
+.ff-who-name{font-family:'Syne',sans-serif;font-size:14px;font-weight:700;color:#18181B}
+.ff-who-hint{font-size:12px;color:#71717A}
+.ff-who-err{display:none;font-size:12px;font-weight:700;color:#B91C1C;margin:0 0 10px}
+.ff-who-err.is-visible{display:block}
+.ff-mismatch-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:12px;background:#FFFBEB;border:1.5px solid #F59E0B;margin:0 0 14px}
+.ff-mismatch-title{font-size:13.5px;font-weight:700;color:#92400E}
+.ff-mismatch-sub{font-size:12.5px;color:#78350F;margin-top:2px}
+.ff-mismatch-switch{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid #D97706;background:#fff;color:#92400E;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit}
+.ff-autofill-review-wrap{position:fixed;inset:0;z-index:590;background:rgba(13,31,26,.45);display:flex;align-items:flex-end;justify-content:center;padding:12px}
+@media (min-width:768px){.ff-autofill-review-wrap{align-items:center;padding:20px}}
+.ff-autofill-review{width:min(640px,100%);max-height:min(88vh,820px);background:#fff;border-radius:18px 18px 0 0;box-shadow:0 24px 60px rgba(13,31,26,.28);overflow:hidden;font-family:'DM Sans',sans-serif;display:flex;flex-direction:column}
+@media (min-width:768px){.ff-autofill-review{border-radius:18px}}
+.ff-autofill-review-head{padding:18px 20px 14px;border-bottom:1px solid #F0F0F2;display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ff-autofill-review-head h3{margin:0;font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:#18181B}
+.ff-autofill-review-head p{margin:4px 0 0;font-size:13px;color:#52525B;line-height:1.45}
+.ff-autofill-review-body{padding:16px 20px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.ff-review-group{border:1px solid #E4E4E7;border-radius:14px;overflow:hidden}
+.ff-review-group-head{padding:12px 16px;background:#FAFAFA;border-bottom:1px solid #F0F0F2;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.ff-review-group-head strong{font-size:13.5px;color:#18181B}
+.ff-review-tag{font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px;background:#ECFDF3;color:#027A48;border:1px solid #ABEFC6}
+.ff-review-tag--a2{background:#FAF5FF;color:#7E22CE;border-color:#E9D5FF}
+.ff-review-tag--shared{background:#EFF6FF;color:#1D4ED8;border-color:#BFDBFE}
+.ff-review-row{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-bottom:1px solid #F4F4F5}
+.ff-review-row:last-child{border-bottom:none}
+.ff-review-row input{margin-top:3px;width:18px;height:18px;flex-shrink:0}
+.ff-review-label{font-size:13px;font-weight:600;color:#18181B}
+.ff-review-vals{font-size:12.5px;color:#52525B;margin-top:3px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ff-review-badge{display:inline-flex;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+.ff-review-badge--blank{background:#ECFDF3;color:#027A48}
+.ff-review-badge--conflict{background:#FFFBEB;color:#92400E}
+.ff-autofill-review-foot{padding:14px 20px;border-top:1px solid #F0F0F2;background:#FAFAFA;display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center}
+.ff-comp-row{display:none;grid-template-columns:1fr;gap:10px;padding:8px 16px 0}
+.ff-comp-row.is-visible{display:grid}
+@media (min-width:640px){.ff-comp-row.is-joint{grid-template-columns:1fr 1fr}}
+.ff-comp-box{background:#FAFAFA;border:1px solid #F0F0F2;border-radius:10px;padding:10px 12px}
+.ff-comp-top{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;margin-bottom:6px}
+.ff-comp-name{font-weight:700;color:#18181B}
+.ff-comp-pct{font-family:'Outfit',sans-serif;font-weight:700;color:#0F6E56}
+.ff-comp-pct--a2{color:#7E22CE}
+.ff-comp-bar{height:6px;border-radius:999px;background:#E4E4E7;overflow:hidden}
+.ff-comp-fill{height:100%;border-radius:999px;background:#1D9E75}
+.ff-comp-fill--a2{background:#7E22CE}
 .ff-credit-preview-continue:hover{background:#16856F}
 
 /* ── Add New Case button */
@@ -6755,9 +6818,9 @@ function isProductTransferCase(c) {
 }
 
 function researchProductsReady(c) {
+  // PRD-20: recommended product only; 3+ comparison is advisory.
   const products = (c && c.productsConsidered) || [];
-  const selected = products.some((p) => p && p.isSelected) || !!(c && c.selectedProduct);
-  return products.length >= 1 && selected;
+  return products.some((p) => p && p.isSelected) || !!(c && c.selectedProduct);
 }
 
 function readExistingProductForCase(c) {
@@ -7430,7 +7493,7 @@ function caseStageScreenHtml(c, stageKey) {
   if (stageKey === 'research') {
     const selectedOne = selected.length > 0 || !!(c && c.selectedProduct);
     const isPt = isProductTransferCase(c);
-    const productCheck = isPt ? products.length >= 1 : products.length >= 3;
+    const comparisonOk = products.length >= 3;
     const ep = readExistingProductForCase(c);
     const check = (ok, label) => `<li class="cd-comp-check-item"><input type="checkbox" class="cd-comp-check" ${ok ? 'checked' : ''} disabled> ${escHtml(label)}</li>`;
     if (isPt) {
@@ -7445,17 +7508,17 @@ function caseStageScreenHtml(c, stageKey) {
         <ul class="cd-comp-checklist">
           ${check(Boolean(ep && ep.lender && ep.rateEndsAt), 'Existing product recorded')}
           ${check(selectedOne, 'Offer from lender recorded and recommended (1 product)')}
-          ${check(productCheck, 'Transfer product(s) recorded (' + products.length + ')')}
+          ${check(products.length >= 1, 'Transfer product(s) recorded (' + products.length + ')')}
         </ul>`;
     }
     const lines = products.length
       ? `<ul>${products.map((p) => `<li>${escHtml(p.lenderName || 'Lender')} — ${escHtml(p.productName || 'Product')}${p.isSelected ? ' (recommended)' : ''}</li>`).join('')}</ul>`
-      : '<p>No products recorded yet. Add at least three and mark one as recommended. Those two checks tick on their own.</p>';
+      : '<p>No products recorded yet. Add at least one product and mark it as recommended. Comparing 3+ products is advisory.</p>';
     return `<h3>Research</h3>
-      <p>Record the products you considered. This screen is separate from Application and Offer. The research tick appears when three products are saved and one is selected. Opening this screen does not move the case.</p>
+      <p>Record the products you considered. This screen is separate from Application and Offer. The research tick appears when a recommended product is selected. Comparing 3+ products is encouraged but optional — add a short justification note when advancing with fewer than 3. Opening this screen does not move the case.</p>
       <ul class="cd-comp-checklist">
-        ${check(productCheck, 'At least 3 products recorded (' + products.length + '/3)')}
         ${check(selectedOne, 'Recommended product selected')}
+        ${check(comparisonOk, '3+ products compared (' + products.length + '/3) — advisory')}
       </ul>
       ${lines}
       <div data-ko-stage-products></div>`;
@@ -7518,7 +7581,7 @@ function caseStageScreenHtml(c, stageKey) {
       ${koOfferImpactHtml(c)}`;
   }
   return `<h3>Enquiry</h3>
-    <p>Details captured when the client and case were set up. Later stages can be opened from the progress rail without moving the case. A stage shows a tick after the case has moved past it. Research also ticks once three products are saved and one is selected.</p>
+    <p>Details captured when the client and case were set up. Later stages can be opened from the progress rail without moving the case. A stage shows a tick after the case has moved past it. Research also ticks once a recommended product is selected.</p>
     <ul>
       <li>Client: ${escHtml(c.client || '—')}</li>
       <li>Email: ${escHtml(c.email || '—')}</li>
@@ -7559,12 +7622,92 @@ function caseHasClientEmail(c) {
   return raw !== '' && raw !== '—' && raw !== '-';
 }
 
+function formatSurveyDay(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function requestCaseSurveyStatus(caseId, force) {
+  if (!caseId || window.parent === window) return;
+  const isLive = new URLSearchParams(window.location.search).get('liveData') === '1';
+  if (!isLive) return;
+  const c = typeof cases !== 'undefined' ? cases[caseId] : null;
+  if (!force && c && c.surveySummary) return;
+  if (!force && c && c._surveyFetchPending) return;
+  if (c) c._surveyFetchPending = true;
+  window.__koSurveyReqSeq = (window.__koSurveyReqSeq || 0) + 1;
+  const requestId = 'case-survey-' + caseId + '-' + window.__koSurveyReqSeq;
+  window.parent.postMessage(
+    { type: 'ko:case-survey', requestId: requestId, caseId: caseId },
+    window.location.origin,
+  );
+}
+
+function surveyRowHtml(c, hasEmail, clientId, editAttr) {
+  const survey = (c && c.surveySummary) || null;
+  const sentLocal = Boolean(c && c.clientDocSends && c.clientDocSends.survey);
+  const checklistSent = clientDocItemDone(c, 'survey-sent');
+  let status = 'Not sent';
+  let statusClass = 'cd-survey-status cd-survey-status--grey';
+  let sub = 'No survey link issued yet for this case.';
+  let actionLabel = 'Send survey';
+  let viewBtn = '';
+
+  if (survey && survey.status) {
+    status = survey.status;
+    if (survey.status === 'Submitted') {
+      statusClass = 'cd-survey-status cd-survey-status--green';
+      status = 'Submitted' + (survey.submittedAt ? ' ' + formatSurveyDay(survey.submittedAt) : '');
+      sub =
+        'Logged against this case' +
+        (survey.overallScore != null ? ' · Score ' + Number(survey.overallScore).toFixed(1) + ' / 3' : '') +
+        (survey.belowExpected ? ' · Below expected' : '');
+      actionLabel = 'Resend';
+      if (clientId) {
+        viewBtn = `<button type="button" class="cd-doc-send cd-doc-send--secondary" data-view-client-feedback="${escHtml(clientId)}">View response</button>`;
+      }
+    } else if (survey.status === 'Sent') {
+      statusClass = 'cd-survey-status cd-survey-status--blue';
+      status = 'Sent' + (survey.sentAt ? ' ' + formatSurveyDay(survey.sentAt) : '');
+      sub = survey.expiresAt
+        ? 'Active link · Expires ' + formatSurveyDay(survey.expiresAt)
+        : 'Active 120-day survey link';
+      actionLabel = 'Resend';
+    } else if (survey.status === 'Expired') {
+      statusClass = 'cd-survey-status cd-survey-status--amber';
+      status = 'Expired';
+      sub =
+        (survey.sentAt ? 'Sent ' + formatSurveyDay(survey.sentAt) + ' · ' : '') +
+        '120-day link expired without submission.';
+      actionLabel = 'Send new link';
+    } else {
+      status = 'Not sent';
+      actionLabel = 'Send survey';
+    }
+  } else if (sentLocal || checklistSent) {
+    statusClass = 'cd-survey-status cd-survey-status--blue';
+    status = 'Sent';
+    sub = 'Survey link issued for this case.';
+    actionLabel = 'Resend';
+  }
+
+  const sendDisabled = hasEmail ? '' : ' disabled aria-disabled="true"';
+  const helper = hasEmail
+    ? ''
+    : `<div class="cd-doc-helper"><span>Add an email address to enable this.</span>${clientId ? `<button type="button" class="cd-inline-edit-link"${editAttr}>Edit client</button>` : ''}</div>`;
+  const button = `${viewBtn}<button type="button" class="cd-doc-send" data-ko-send-doc="survey"${sendDisabled}>${escHtml(actionLabel)}</button>`;
+  return `<li class="cd-doc-row"><div class="cd-doc-label-wrap"><div class="cd-doc-label-row"><span class="cd-doc-label">Feedback survey</span></div><div class="cd-doc-sub">${escHtml(sub)}</div>${helper}</div><div class="cd-doc-actions"><span class="${statusClass}">${escHtml(status)}</span>${button}</div></li>`;
+}
+
 function clientDocumentsHtml(c) {
   const sentLocal = (c && c.clientDocSends) || {};
   const hasEmail = caseHasClientEmail(c);
   const clientId = (c && c.clientId) ? String(c.clientId) : '';
   const editAttr = clientId ? ` data-edit-client="${escHtml(clientId)}"` : '';
   const platformDipMeta = typeof window.readPlatformDipMeta === 'function' ? window.readPlatformDipMeta(c && c.id) : null;
+  if (c && c.id) requestCaseSurveyStatus(c.id);
   const rows = [
     { id: 'idd', itemId: 'idd', label: 'Initial disclosure', ready: true },
     { id: 'privacy', itemId: 'privacy', label: 'Customer privacy notice', ready: true },
@@ -7573,7 +7716,6 @@ function clientDocumentsHtml(c) {
     { id: 'esis', itemId: '', label: 'ESIS', ready: true, generate: true },
     // PRD-23 — Platform assessment only (never lender AIP). Safe name excludes \bdip\b for checklist.
     { id: 'platform-dip', itemId: '', label: 'Decision in Principle (Platform assessment)', ready: true, generate: true, platformDip: true },
-    { id: 'survey', itemId: 'survey-sent', label: 'Feedback survey', ready: true },
   ];
   const body = rows.map((row) => {
     const named = row.id === 'esis'
@@ -7603,7 +7745,7 @@ function clientDocumentsHtml(c) {
         }`
       : '';
     return `<li class="cd-doc-row${row.platformDip ? ' cd-doc-row--dip' : ''}"><div class="cd-doc-label-wrap"><div class="cd-doc-label-row"><span class="cd-doc-label">${escHtml(row.label)}</span>${dipPills}</div>${helper}</div><div class="cd-doc-actions"><span class="cd-doc-row-status">${escHtml(status)}</span>${button}</div></li>`;
-  }).join('');
+  }).join('') + surveyRowHtml(c, hasEmail, clientId, editAttr);
   const banner = hasEmail
     ? ''
     : `<div class="cd-no-email-banner" role="status"><div class="cd-no-email-banner-left"><svg class="cd-no-email-banner-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 18 16.5H2L10 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v3.8M10 14.2v.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><strong>Email delivery unavailable — no email on file</strong><p>You can still generate documents locally (Research pack, ESIS, Platform assessment). Add an email address to enable sending documents or the feedback survey.</p></div></div>${clientId ? `<button type="button" class="cd-no-email-banner-btn"${editAttr}>Add email in Edit client →</button>` : ''}</div>`;
@@ -8021,6 +8163,28 @@ document.addEventListener('click', (event) => {
 window.addEventListener('message', (event) => {
   if (event.origin !== window.location.origin) return;
   const data = event.data;
+  if (data && data.type === 'ko:case-survey-result' && data.caseId && typeof cases !== 'undefined' && cases[data.caseId]) {
+    cases[data.caseId]._surveyFetchPending = false;
+    if (data.success && data.survey) {
+      const prev = cases[data.caseId].surveySummary;
+      cases[data.caseId].surveySummary = data.survey;
+      const changed =
+        !prev ||
+        prev.status !== data.survey.status ||
+        prev.sentAt !== data.survey.sentAt ||
+        prev.submittedAt !== data.survey.submittedAt ||
+        prev.overallScore !== data.survey.overallScore;
+      if (changed) {
+        const host = document.querySelector('#case-detail-content [data-ko-stage-screen]');
+        if (host && host.getAttribute('data-view')) {
+          host.removeAttribute('data-view');
+          host.removeAttribute('data-stage-idx');
+          showCaseStage(data.caseId, cases[data.caseId].viewStage);
+        }
+      }
+    }
+    return;
+  }
   if (!data || (data.type !== 'ko:send-client-document-result' && data.type !== 'ko:generate-illustration-result' && data.type !== 'ko:save-aml-result')) return;
   if (data.type === 'ko:save-aml-result') {
     if (data.success && data.caseId && typeof cases !== 'undefined' && cases[data.caseId]) {
@@ -8050,6 +8214,7 @@ window.addEventListener('message', (event) => {
         if (!Array.isArray(cases[caseId].documents)) cases[caseId].documents = [];
         cases[caseId].documents.push({ name: data.template === 'esis' ? 'ESIS illustration.pdf' : 'Research pack.pdf' });
       }
+      if (data.template === 'survey') requestCaseSurveyStatus(caseId, true);
     }
     const host = document.querySelector('#case-detail-content [data-ko-stage-screen]');
     if (host) {
@@ -8078,6 +8243,14 @@ function showStageGateModal(data) {
   const rawItems = Array.isArray(data.items) && data.items.length
     ? data.items
     : [data.summary || 'Complete the outstanding compliance items, then try again.'];
+  // PRD-20: comparison note is inline on Research; keep it out of the blocking modal when
+  // the recommended product is still missing (modal matches prd-20-flexible-comparison.html).
+  const missingRecommended = rawItems.some((item) =>
+    /selected product must be confirmed|offered product from the existing lender must be confirmed/i.test(String(item)),
+  );
+  const displayItems = missingRecommended
+    ? rawItems.filter((item) => !/fewer than 3 products recorded/i.test(String(item)))
+    : rawItems;
   const copy = {
     'Initial disclosure document must be uploaded.': {
       title: 'Upload the initial disclosure',
@@ -8088,12 +8261,20 @@ function showStageGateModal(data) {
       detail: 'Open the fact-find and submit it. Research stays closed until the questionnaire is complete.',
     },
     'At least 3 products must be considered and recorded.': {
-      title: 'Record at least 3 products',
-      detail: 'Add the mortgage products you considered on this case. Application needs three or more.',
+      title: 'Comparing 3 products is advisory',
+      detail: 'Recording three or more products is encouraged where suitable alternatives exist, but it no longer blocks Application.',
+    },
+    'Fewer than 3 products recorded. Add a short justification note explaining why before continuing.': {
+      title: 'Add a comparison justification note',
+      detail: 'Use the amber note on the Research products panel. That explanation appears in the suitability report.',
     },
     'A selected product must be confirmed.': {
-      title: 'Select the recommended product',
-      detail: 'Mark the product you are recommending, and include the lender.',
+      title: 'Recommended product required',
+      detail: 'Record at least one product and mark it as the recommended option before moving to Application.',
+    },
+    'An offered product from the existing lender must be confirmed.': {
+      title: 'Recommended product required',
+      detail: 'Record the same-lender offer and mark it as recommended before moving to Application.',
     },
     'Adviser notes must be completed.': {
       title: 'Write the adviser notes',
@@ -8113,24 +8294,31 @@ function showStageGateModal(data) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-  const itemsHtml = rawItems.map((item) => {
+  const isResearchApplicationGate = /application/i.test(String(label)) || missingRecommended;
+  const itemsHtml = displayItems.map((item) => {
     const known = copy[item];
     const title = known ? known.title : item;
     const detail = known ? known.detail : '';
-    return `<div class="ko-stage-gate-item"><strong>${escText(title)}</strong>${detail ? `<span>${escText(detail)}</span>` : ''}</div>`;
+    return `<div class="ko-stage-gate-item"><span class="ko-stage-gate-item-ico" aria-hidden="true">!</span><div><strong>${escText(title)}</strong>${detail ? `<span>${escText(detail)}</span>` : ''}</div></div>`;
   }).join('');
+  const advisoryNote = isResearchApplicationGate
+    ? '<p class="ko-stage-gate-note">Note: Comparing 3 products is advisory only and no longer blocks progression.</p>'
+    : '';
   const wrap = document.createElement('div');
   wrap.id = 'ko-stage-gate';
   wrap.className = 'ko-stage-gate';
   wrap.innerHTML = `<div class="ko-stage-gate-card" role="dialog" aria-modal="true" aria-labelledby="ko-stage-gate-title">
     <div class="ko-stage-gate-head">
       <div>
-        <h3 id="ko-stage-gate-title">This case cannot move to ${escText(label)} yet</h3>
-        <p>Finish the items below, then choose ${escText(label)} again.</p>
+        <h3 id="ko-stage-gate-title">Cannot move to ${escText(label)} yet</h3>
       </div>
-      <button type="button" class="ko-stage-gate-close" data-ko-stage-gate-close aria-label="Close">✕</button>
+      <button type="button" class="ko-stage-gate-close" data-ko-stage-gate-close aria-label="Close">×</button>
     </div>
-    <div class="ko-stage-gate-list">${itemsHtml}</div>
+    <div class="ko-stage-gate-list">
+      <p style="margin:0;font-size:13.5px;color:#52525B">Only blocking items prevent advancing. Complete the required item${displayItems.length === 1 ? '' : 's'} below:</p>
+      ${itemsHtml}
+      ${advisoryNote}
+    </div>
     <div class="ko-stage-gate-foot"><button type="button" class="ko-stage-gate-ok" data-ko-stage-gate-close>Got it</button></div>
   </div>`;
   wrap.addEventListener('click', (event) => {
@@ -8703,7 +8891,7 @@ const CD_AI_TEMPLATES = [
 const CD_AI_CHECKLIST = [
   'Digital Fact-Find Complete',
   'Product Selection Confirmed',
-  'Min 3 Products Considered',
+  'Recommended product recorded',
 ];
 
 const CD_AI_REPORT_SECTIONS = [
@@ -9606,6 +9794,10 @@ function calcRun() {
     const editBtn = canEdit
       ? '<button type="button" class="cl-edit-btn" data-edit-client="' + client.id + '">Edit</button>'
       : '';
+    const feedbackBtn =
+      '<button type="button" class="cl-feedback-btn" data-view-client-feedback="' +
+      client.id +
+      '">Feedback</button>';
     tr.innerHTML =
       '<td class="cl-col-check"><input type="checkbox" class="cl-checkbox cl-row-cb" aria-label="Select ' + fullName + '"></td>' +
       '<td>' + nameCell + '</td>' +
@@ -9616,7 +9808,7 @@ function calcRun() {
       '<td><span class="cl-status cl-status--' + statusMeta.className + '"><span class="cl-status-dot"></span>' + statusMeta.label + '</span></td>' +
       '<td class="cl-cell-muted">' + cases + '</td>' +
       '<td class="cl-cell-muted">' + adviserName + '</td>' +
-      '<td><div class="cl-row-actions">' + editBtn + '<button type="button" class="cl-msg-btn" onclick="showTab(\'messages\')"><svg viewBox="0 0 16 16" fill="none"><path d="M3 4h10v7H5l-2 2V4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>Message</button></div></td>';
+      '<td><div class="cl-row-actions">' + feedbackBtn + editBtn + '<button type="button" class="cl-msg-btn" onclick="showTab(\'messages\')"><svg viewBox="0 0 16 16" fill="none"><path d="M3 4h10v7H5l-2 2V4Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>Message</button></div></td>';
     bindRowEvents(tr);
     return tr;
   }
@@ -9748,10 +9940,23 @@ function calcRun() {
     window.parent.postMessage({ type: 'ko:edit-client', clientId: clientId }, window.location.origin);
   }
 
+  function requestClientFeedback(clientId) {
+    if (!clientId || window.parent === window) return;
+    if (typeof window.closeSuccessModal === 'function') window.closeSuccessModal();
+    window.parent.postMessage({ type: 'ko:view-client-feedback', clientId: clientId }, window.location.origin);
+  }
+
   function onClientsActionClick(event) {
     const target = event.target;
     if (!target || !target.closest) return;
     if (target.closest('.cl-msg-btn, .cl-msg-new, .cl-row-cb, .cl-checkbox, .cl-mobile-check')) return;
+    const feedback = target.closest('[data-view-client-feedback]');
+    if (feedback) {
+      event.preventDefault();
+      event.stopPropagation();
+      requestClientFeedback(feedback.getAttribute('data-view-client-feedback'));
+      return;
+    }
     const edit = target.closest('[data-edit-client]');
     if (!edit) return;
     event.preventDefault();
@@ -9767,6 +9972,13 @@ function calcRun() {
     const target = event.target;
     if (!target || !target.closest) return;
     if (target.closest('#tab-clients')) return;
+    const feedback = target.closest('[data-view-client-feedback]');
+    if (feedback) {
+      event.preventDefault();
+      event.stopPropagation();
+      requestClientFeedback(feedback.getAttribute('data-view-client-feedback'));
+      return;
+    }
     const edit = target.closest('[data-edit-client]');
     if (!edit) return;
     if (!edit.closest('.cd-client-docs, #nc-invite-helper, #nc-success-overlay')) return;
@@ -9884,6 +10096,9 @@ function calcRun() {
         }
         const clientId = tr.getAttribute('data-client-id') || '';
         const canEdit = !!window.koIsAdmin;
+        const feedbackHtml = clientId
+          ? `<button type="button" class="cl-feedback-btn" data-view-client-feedback="${escapeHtml(clientId)}">Feedback</button>`
+          : '';
         const editHtml = canEdit && clientId
           ? `<button type="button" class="cl-edit-btn" data-edit-client="${escapeHtml(clientId)}">Edit</button>`
           : '';
@@ -9908,7 +10123,7 @@ function calcRun() {
             <div class="cl-mobile-meta-footer">
               <div class="cl-mobile-meta-item"><b>Adviser</b><span>${escapeHtml(adviser)}</span></div>
               <div class="cl-mobile-meta-item"><b>Total number of cases</b><span>${escapeHtml(casesText)}</span></div>
-              <div class="cl-mobile-msg-wrap">${editHtml}${messageHtml}</div>
+              <div class="cl-mobile-msg-wrap">${feedbackHtml}${editHtml}${messageHtml}</div>
             </div>
           </div>
         `;
@@ -11555,6 +11770,13 @@ calcRun();
     showCreditReportPreview: false,
     pendingAutofillFile: null,
     pendingAutofillCategory: '',
+    pendingAutofillApplicant: 'CLIENT1',
+    showAutofillReview: false,
+    pendingExtracted: null,
+    pendingNameMatch: null,
+    pendingFieldsFound: 0,
+    lastAutofillError: '',
+    autofillApplicantError: '',
     uploadError: '',
     simulatedAutoFill: { stalled: false, paused: false, apiFailure: false, offline: false },
     simulatedTimers: [],
@@ -11844,12 +12066,164 @@ calcRun();
     ff.pendingAutofillFile = null;
     ff.pendingAutofillCategory = '';
     ff.showCreditReportPreview = false;
+    ff.autofillApplicantError = '';
+    ff.showAutofillReview = false;
+    ff.pendingExtracted = null;
+    ff.pendingNameMatch = null;
+    ff.pendingFieldsFound = 0;
+  }
+
+  function ffApplicantDisplayName(which) {
+    const pers = which === 'CLIENT2' ? (ff.form.client2Personal || {}) : (ff.form.client1Personal || {});
+    const name = [pers.firstName, pers.lastName].filter(Boolean).join(' ').trim();
+    if (name) return name;
+    if (which === 'CLIENT2') {
+      const c = ff.caseId && cases[ff.caseId];
+      return (c && c.jointApplicantName) || 'Applicant 2';
+    }
+    const c = ff.caseId && cases[ff.caseId];
+    if (c && c.client) {
+      const n = [c.client.firstName, c.client.lastName].filter(Boolean).join(' ').trim();
+      if (n) return n;
+    }
+    return which === 'CLIENT2' ? 'Applicant 2' : 'Applicant 1';
+  }
+
+  function ffIsJointCase() {
+    return !!(ff.form && ff.form.hasJointApplicant);
+  }
+
+  function ffPersonFieldFilled(obj, keys) {
+    if (!obj || typeof obj !== 'object') return 0;
+    let n = 0;
+    keys.forEach(function (k) {
+      const v = obj[k];
+      if (v !== null && v !== undefined && String(v).trim() !== '' && v !== false && v !== -1) n += 1;
+    });
+    return n;
+  }
+
+  function ffApplicantCompleteness(which) {
+    const prefix = which === 'CLIENT2' ? 'client2' : 'client1';
+    const personal = ff.form[prefix + 'Personal'] || {};
+    const emp = ff.form[prefix + 'Employment'] || {};
+    const income = ff.form[prefix + 'Income'] || {};
+    const personalKeys = ['firstName', 'lastName', 'dob', 'nationality', 'email', 'contactNumber', 'maritalStatus'];
+    const empKeys = ['employmentStatus', 'employerName'];
+    const incomeKeys = ['grossSalary', 'niNumber'];
+    const filled =
+      ffPersonFieldFilled(personal, personalKeys) +
+      ffPersonFieldFilled(emp, empKeys) +
+      ffPersonFieldFilled(income, incomeKeys);
+    const total = personalKeys.length + empKeys.length + incomeKeys.length;
+    return total ? Math.round((filled / total) * 100) : 0;
+  }
+
+  function ffFormatReviewValue(value) {
+    if (value === null || value === undefined || value === '') return '';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (typeof value === 'object') {
+      try { return JSON.stringify(value); } catch (e) { return String(value); }
+    }
+    return String(value);
+  }
+
+  function ffHumanizePath(path) {
+    const leaf = String(path).split('.').pop() || path;
+    return leaf.replace(/([A-Z])/g, ' $1').replace(/^./, function (c) { return c.toUpperCase(); }).trim();
+  }
+
+  function ffGroupForPath(path) {
+    if (path.indexOf('client2') === 0) return { id: 'a2', title: 'Applicant 2 — ' + ffApplicantDisplayName('CLIENT2'), tag: 'client2', tagClass: 'ff-review-tag--a2' };
+    if (path.indexOf('client1') === 0) return { id: 'a1', title: 'Applicant 1 — ' + ffApplicantDisplayName('CLIENT1'), tag: 'client1', tagClass: '' };
+    return { id: 'shared', title: 'Shared household', tag: 'shared', tagClass: 'ff-review-tag--shared' };
+  }
+
+  function ffFlattenExtracted(extracted) {
+    const rows = [];
+    const walk = function (obj, prefix) {
+      if (obj === null || obj === undefined) return;
+      if (typeof obj !== 'object' || Array.isArray(obj)) {
+        if (prefix) {
+          const current = ffGet(ff.form, prefix);
+          const curStr = ffFormatReviewValue(current);
+          const nextStr = ffFormatReviewValue(obj);
+          if (nextStr === '') return;
+          const conflict = curStr !== '' && curStr !== nextStr;
+          rows.push({
+            path: prefix,
+            label: ffHumanizePath(prefix),
+            current: curStr,
+            next: nextStr,
+            checked: !conflict,
+            conflict: conflict,
+            group: ffGroupForPath(prefix),
+          });
+        }
+        return;
+      }
+      Object.keys(obj).forEach(function (key) {
+        const nextPath = prefix ? prefix + '.' + key : key;
+        walk(obj[key], nextPath);
+      });
+    };
+    walk(extracted, '');
+    return rows;
+  }
+
+  function ffBuildReviewGroups(extracted) {
+    const rows = ffFlattenExtracted(extracted);
+    const order = [];
+    const map = {};
+    rows.forEach(function (row) {
+      const g = row.group;
+      if (!map[g.id]) {
+        map[g.id] = { id: g.id, title: g.title, tag: g.tag, tagClass: g.tagClass, rows: [] };
+        order.push(g.id);
+      }
+      map[g.id].rows.push(row);
+    });
+    return order.map(function (id) { return map[id]; });
+  }
+
+  function ffApplySelectedExtracted(extracted, selectedPaths) {
+    if (!extracted || typeof extracted !== 'object') return 0;
+    const selected = new Set(selectedPaths || []);
+    const pick = function (obj, prefix) {
+      if (obj === null || obj === undefined) return undefined;
+      if (typeof obj !== 'object' || Array.isArray(obj)) {
+        return selected.has(prefix) ? obj : undefined;
+      }
+      const out = {};
+      let any = false;
+      Object.keys(obj).forEach(function (key) {
+        const nextPath = prefix ? prefix + '.' + key : key;
+        const val = pick(obj[key], nextPath);
+        if (val !== undefined) {
+          out[key] = val;
+          any = true;
+        }
+      });
+      return any ? out : undefined;
+    };
+    const filtered = pick(extracted, '') || {};
+    return ffApplyExtractedFields(filtered);
+  }
+
+  function ffEscapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   }
 
   function ffClearAutoFillSimulation() {
     ff.simulatedTimers.forEach((timerId) => window.clearTimeout(timerId));
     ff.simulatedTimers = [];
     ff.simulatedAutoFill = { stalled: false, paused: false, apiFailure: false, offline: false };
+    ff.lastAutofillError = '';
   }
 
   function ffDeepMerge(base, patch) {
@@ -11896,7 +12270,7 @@ calcRun();
     return count;
   }
 
-  function ffStartAutoFillFromDocument(file, documentCategory) {
+  function ffStartAutoFillFromDocument(file, documentCategory, applicant) {
     ffClearAutoFillSimulation();
     if (!file) return;
 
@@ -11905,6 +12279,12 @@ calcRun();
       ffRender();
       return;
     }
+
+    const target =
+      applicant === 'CLIENT2' || applicant === 'JOINT' || applicant === 'CLIENT1'
+        ? applicant
+        : (ff.pendingAutofillApplicant || 'CLIENT1');
+    ff.pendingAutofillApplicant = target;
 
     ff.simulatedAutoFill.stalled = true;
     ffRender();
@@ -11922,6 +12302,7 @@ calcRun();
           type: 'ko:fact-find-autofill',
           requestId,
           caseId: ff.caseId,
+          applicant: target,
           file: {
             name: file.name,
             mimeType: ffGuessUploadMime(file),
@@ -12574,19 +12955,24 @@ calcRun();
       ff.simulatedAutoFill.paused = false;
 
       if (data.success) {
-        const count = ffApplyExtractedFields(data.extracted);
+        // PRD-26 FR-3: never auto-overwrite — open review panel first.
+        ff.pendingExtracted = data.extracted && typeof data.extracted === 'object' ? data.extracted : {};
+        ff.pendingNameMatch = data.nameMatch || null;
+        ff.pendingFieldsFound = Number(data.fieldsFound) || 0;
+        ff.lastAutofillError = '';
+        if (data.applicant === 'CLIENT1' || data.applicant === 'CLIENT2' || data.applicant === 'JOINT') {
+          ff.pendingAutofillApplicant = data.applicant;
+        }
+        ff.showAutofillReview = true;
         ffUpdateSaveStatus({
-          text: count ? 'Auto-filled ' + count + ' field' + (count === 1 ? '' : 's') : 'Auto-fill complete',
+          text: 'Review extracted fields before applying',
           color: '#0F6E56',
         });
-        clearTimeout(ff.saveClearTimer);
-        ff.saveClearTimer = setTimeout(() => {
-          if (!ffIsOfflineSave()) ffUpdateSaveStatus();
-        }, 3500);
         ffRender();
         return;
       }
 
+      ff.lastAutofillError = typeof data.error === 'string' ? data.error : '';
       ff.simulatedAutoFill.apiFailure = true;
       ffRender();
       return;
@@ -12765,6 +13151,22 @@ calcRun();
     if (tb) {
       tb.innerHTML = `${ffSaveStatusHTML()}<span id="ff-topbar-count">${ff.idx + 1} / ${pages.length}</span>`;
     }
+    // PRD-26 FR-5: refresh per-applicant completeness without full re-render.
+    const existing = document.getElementById('ff-comp-row');
+    const html = ffCompletenessHTML();
+    if (existing) {
+      if (html) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = html;
+        const next = wrap.firstElementChild;
+        if (next) existing.replaceWith(next);
+      } else {
+        existing.remove();
+      }
+    } else if (html) {
+      const topbar = document.getElementById('ff-topbar');
+      if (topbar) topbar.insertAdjacentHTML('afterend', html);
+    }
   }
 
   function ffRenderCard(opts) {
@@ -12836,6 +13238,22 @@ calcRun();
     return h;
   }
 
+  function ffCompletenessHTML() {
+    if (!ffIsJointCase()) return '';
+    const a1 = ffApplicantCompleteness('CLIENT1');
+    const a2 = ffApplicantCompleteness('CLIENT2');
+    return `<div class="ff-comp-row is-visible is-joint" id="ff-comp-row" aria-label="Per-applicant completeness">
+      <div class="ff-comp-box">
+        <div class="ff-comp-top"><span class="ff-comp-name">Applicant 1: ${escHtml(ffApplicantDisplayName('CLIENT1'))}</span><span class="ff-comp-pct">${a1}% complete</span></div>
+        <div class="ff-comp-bar"><div class="ff-comp-fill" style="width:${a1}%"></div></div>
+      </div>
+      <div class="ff-comp-box">
+        <div class="ff-comp-top"><span class="ff-comp-name">Applicant 2: ${escHtml(ffApplicantDisplayName('CLIENT2'))}</span><span class="ff-comp-pct ff-comp-pct--a2">${a2}% complete</span></div>
+        <div class="ff-comp-bar"><div class="ff-comp-fill ff-comp-fill--a2" style="width:${a2}%"></div></div>
+      </div>
+    </div>`;
+  }
+
   function ffTopbarHTML(pages) {
     return `<div id="ff-topbar">
       <div id="ff-topbar-left">
@@ -12846,7 +13264,107 @@ calcRun();
         ${ffSaveStatusHTML()}
         <span id="ff-topbar-count">${ff.idx + 1} / ${pages.length}</span>
       </div>
+    </div>
+    ${ffCompletenessHTML()}`;
+  }
+
+  function ffWhoseDocumentHTML() {
+    if (!ffIsJointCase()) return '';
+    const selected = ff.pendingAutofillApplicant || 'CLIENT1';
+    const a1 = ffApplicantDisplayName('CLIENT1');
+    const a2 = ffApplicantDisplayName('CLIENT2');
+    const btn = function (who, role, name, hint) {
+      const on = selected === who;
+      return `<button type="button" class="ff-who-btn${on ? ' selected' : ''}" data-ff-who="${who}" role="radio" aria-checked="${on ? 'true' : 'false'}">
+        <span class="ff-who-role">${role}</span>
+        <span class="ff-who-name">${escHtml(name)}</span>
+        <span class="ff-who-hint">${hint}</span>
+      </button>`;
+    };
+    return `<div>
+      <p class="ff-who-label">Whose document is this? <span style="color:#DC2626">*</span></p>
+      <div class="ff-who-group" role="radiogroup" aria-label="Whose document is this?">
+        ${btn('CLIENT1', 'Applicant 1', a1, 'Populates client1 fields only')}
+        ${btn('CLIENT2', 'Applicant 2', a2, 'Populates client2 fields only')}
+        ${btn('JOINT', 'Both / Joint', 'Both applicants', 'Shared household / joint credit')}
+      </div>
+      <p class="ff-who-err${ff.autofillApplicantError ? ' is-visible' : ''}" data-ff-who-err>${escHtml(ff.autofillApplicantError || 'Select whose document this is before continuing.')}</p>
     </div>`;
+  }
+
+  function ffAutofillReviewHTML() {
+    if (!ff.showAutofillReview || !ff.pendingExtracted) return '';
+    const groups = ffBuildReviewGroups(ff.pendingExtracted);
+    const selectedWho = ff.pendingAutofillApplicant || 'CLIENT1';
+    const match = ff.pendingNameMatch;
+    const mismatch =
+      match &&
+      (match.applicant === 'CLIENT1' || match.applicant === 'CLIENT2') &&
+      match.applicant !== selectedWho &&
+      selectedWho !== 'JOINT';
+    const mismatchName = mismatch ? ffApplicantDisplayName(match.applicant) : '';
+    const selectedName = ffApplicantDisplayName(selectedWho);
+    let mismatchHtml = '';
+    if (mismatch) {
+      mismatchHtml = `<div class="ff-mismatch-banner" role="alert">
+        <div>
+          <div class="ff-mismatch-title">This looks like ${escHtml(mismatchName)}'s document, but ${selectedWho === 'CLIENT1' ? 'Applicant 1' : 'Applicant 2'} (${escHtml(selectedName)}) is selected.</div>
+          <div class="ff-mismatch-sub">Name detected matches ${escHtml(mismatchName)} (${escHtml(String(match.confidence || 'medium'))} confidence). Switch target before applying so the other applicant isn't overwritten.</div>
+        </div>
+        <button type="button" class="ff-mismatch-switch" data-ff-switch-applicant="${match.applicant}">Switch to ${match.applicant === 'CLIENT2' ? 'Applicant 2' : 'Applicant 1'} (${escHtml(mismatchName)})</button>
+      </div>`;
+    }
+    const groupsHtml = groups.length
+      ? groups.map(function (g) {
+          const rows = g.rows.map(function (row) {
+            const badge = row.conflict
+              ? `<span class="ff-review-badge ff-review-badge--conflict">current → new</span>`
+              : `<span class="ff-review-badge ff-review-badge--blank">Blank → fill</span>`;
+            const vals = row.conflict
+              ? `<span>${escHtml(row.current || '—')}</span><span aria-hidden="true">→</span><strong>${escHtml(row.next)}</strong>`
+              : `<strong>${escHtml(row.next)}</strong>`;
+            return `<label class="ff-review-row">
+              <input type="checkbox" data-ff-review-path="${escHtml(row.path)}" ${row.checked ? 'checked' : ''} />
+              <div>
+                <div class="ff-review-label">${escHtml(row.label)}</div>
+                <div class="ff-review-vals">${badge}${vals}</div>
+              </div>
+            </label>`;
+          }).join('');
+          return `<div class="ff-review-group">
+            <div class="ff-review-group-head"><strong>${escHtml(g.title)}</strong><span class="ff-review-tag ${g.tagClass}">${escHtml(g.tag)}</span></div>
+            ${rows}
+          </div>`;
+        }).join('')
+      : '<p style="margin:0;font-size:13px;color:#71717A">No extractable fields were returned for this document.</p>';
+    const selectedCount = groups.reduce(function (n, g) {
+      return n + g.rows.filter(function (r) { return r.checked; }).length;
+    }, 0);
+    const totalCount = groups.reduce(function (n, g) { return n + g.rows.length; }, 0);
+    return `<div class="ff-autofill-review-wrap" id="ff-autofill-review"><div class="ff-autofill-review" role="dialog" aria-modal="true" aria-labelledby="ff-autofill-review-title">
+      <div class="ff-autofill-review-head">
+        <div>
+          <h3 id="ff-autofill-review-title">Review extracted values before applying</h3>
+          <p>Blank fields are pre-selected. Existing non-empty values stay <strong>unchecked</strong> so nothing is silently overwritten.</p>
+        </div>
+        <button type="button" class="ff-close-btn" style="position:static" data-ff-review-discard aria-label="Close">✕</button>
+      </div>
+      <div class="ff-autofill-review-body">
+        ${mismatchHtml}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+          <button type="button" class="ff-credit-preview-cancel" data-ff-review-blank>Select blank only</button>
+          <button type="button" class="ff-credit-preview-cancel" data-ff-review-all>Select all</button>
+        </div>
+        ${groupsHtml}
+      </div>
+      <div class="ff-autofill-review-foot">
+        <span style="font-size:13px;color:#52525B" data-ff-review-summary>${selectedCount} of ${totalCount} fields selected</span>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button type="button" class="ff-credit-preview-cancel" data-ff-review-discard>Discard</button>
+          <button type="button" class="ff-credit-preview-continue" data-ff-review-apply>Apply ${selectedCount} selected field${selectedCount === 1 ? '' : 's'}</button>
+        </div>
+      </div>
+    </div></div>`;
   }
 
   function ffUploadFloatHTML() {
@@ -12867,15 +13385,26 @@ calcRun();
       return '<div class="ff-credit-preview-group"><h4>' + group.section + '</h4><ul class="ff-credit-preview-list">' + items + '</ul></div>';
     }).join('');
     const fileName = ff.pendingAutofillFile ? ff.pendingAutofillFile.name : 'your document';
+    const whoLine = ffIsJointCase()
+      ? `<p style="margin:8px 0 0;font-size:12.5px;color:#52525B">Target: <strong>${escHtml(
+          ff.pendingAutofillApplicant === 'JOINT'
+            ? 'Both / joint document'
+            : ff.pendingAutofillApplicant === 'CLIENT2'
+              ? 'Applicant 2 — ' + ffApplicantDisplayName('CLIENT2')
+              : 'Applicant 1 — ' + ffApplicantDisplayName('CLIENT1'),
+        )}</strong></p>`
+      : '';
     return `<div class="ff-credit-preview-wrap"><div class="ff-credit-preview" role="dialog" aria-modal="true" aria-labelledby="ff-credit-preview-title">
       <div class="ff-credit-preview-head">
         <div>
           <h3 id="ff-credit-preview-title">${config.title}</h3>
           <p>${fileName}</p>
+          ${whoLine}
         </div>
         <button type="button" class="ff-close-btn" style="position:static" data-ff-credit-preview-cancel aria-label="Close">✕</button>
       </div>
       <div class="ff-credit-preview-body">
+        ${ffIsJointCase() ? ffWhoseDocumentHTML() : ''}
         <p class="ff-credit-preview-intro">${config.intro}</p>
         ${groups}
       </div>
@@ -12906,14 +13435,95 @@ calcRun();
         ffRender();
       });
     });
+    scope.querySelectorAll('[data-ff-who]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const who = btn.getAttribute('data-ff-who');
+        if (who !== 'CLIENT1' && who !== 'CLIENT2' && who !== 'JOINT') return;
+        ff.pendingAutofillApplicant = who;
+        ff.autofillApplicantError = '';
+        ffRender();
+      });
+    });
     const continueBtn = scope.querySelector('[data-ff-credit-preview-continue]');
     if (continueBtn) {
       continueBtn.addEventListener('click', () => {
+        if (ffIsJointCase() && !ff.pendingAutofillApplicant) {
+          ff.autofillApplicantError = 'Select whose document this is before continuing.';
+          ffRender();
+          return;
+        }
         const file = ff.pendingAutofillFile;
         const documentCategory = ff.pendingAutofillCategory || 'Other / general';
-        ffClearPendingAutofill();
-        if (file) ffStartAutoFillFromDocument(file, documentCategory);
+        const applicant = ffIsJointCase() ? (ff.pendingAutofillApplicant || 'CLIENT1') : 'CLIENT1';
+        ff.showCreditReportPreview = false;
+        ff.pendingAutofillFile = null;
+        ff.pendingAutofillCategory = '';
+        ff.autofillApplicantError = '';
+        if (file) ffStartAutoFillFromDocument(file, documentCategory, applicant);
         else ffRender();
+      });
+    }
+
+    const reviewRoot = scope.querySelector('#ff-autofill-review');
+    if (reviewRoot) {
+      const refreshApplyLabel = () => {
+        const boxes = Array.from(reviewRoot.querySelectorAll('[data-ff-review-path]'));
+        const selected = boxes.filter((el) => el.checked).length;
+        const summary = reviewRoot.querySelector('[data-ff-review-summary]');
+        const applyBtn = reviewRoot.querySelector('[data-ff-review-apply]');
+        if (summary) summary.textContent = selected + ' of ' + boxes.length + ' fields selected';
+        if (applyBtn) applyBtn.textContent = 'Apply ' + selected + ' selected field' + (selected === 1 ? '' : 's');
+      };
+      reviewRoot.querySelectorAll('[data-ff-review-path]').forEach((box) => {
+        box.addEventListener('change', refreshApplyLabel);
+      });
+      reviewRoot.querySelector('[data-ff-review-blank]')?.addEventListener('click', () => {
+        reviewRoot.querySelectorAll('[data-ff-review-path]').forEach((box) => {
+          const row = box.closest('.ff-review-row');
+          const conflict = row && row.querySelector('.ff-review-badge--conflict');
+          box.checked = !conflict;
+        });
+        refreshApplyLabel();
+      });
+      reviewRoot.querySelector('[data-ff-review-all]')?.addEventListener('click', () => {
+        reviewRoot.querySelectorAll('[data-ff-review-path]').forEach((box) => {
+          box.checked = true;
+        });
+        refreshApplyLabel();
+      });
+      reviewRoot.querySelectorAll('[data-ff-review-discard]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          ffClearPendingAutofill();
+          ffUpdateSaveStatus();
+          ffRender();
+        });
+      });
+      reviewRoot.querySelector('[data-ff-switch-applicant]')?.addEventListener('click', () => {
+        const who = reviewRoot.querySelector('[data-ff-switch-applicant]')?.getAttribute('data-ff-switch-applicant');
+        if (who === 'CLIENT1' || who === 'CLIENT2') {
+          ff.pendingAutofillApplicant = who;
+          ff.pendingNameMatch = null;
+          ffRender();
+        }
+      });
+      reviewRoot.querySelector('[data-ff-review-apply]')?.addEventListener('click', () => {
+        const selectedPaths = Array.from(reviewRoot.querySelectorAll('[data-ff-review-path]:checked')).map(
+          (el) => el.getAttribute('data-ff-review-path') || '',
+        ).filter(Boolean);
+        const extracted = ff.pendingExtracted;
+        ff.showAutofillReview = false;
+        ff.pendingExtracted = null;
+        ff.pendingNameMatch = null;
+        const count = ffApplySelectedExtracted(extracted, selectedPaths);
+        ffUpdateSaveStatus({
+          text: count ? 'Applied ' + count + ' field' + (count === 1 ? '' : 's') : 'No fields applied',
+          color: '#0F6E56',
+        });
+        clearTimeout(ff.saveClearTimer);
+        ff.saveClearTimer = setTimeout(() => {
+          if (!ffIsOfflineSave()) ffUpdateSaveStatus();
+        }, 3500);
+        ffRender();
       });
     }
 
@@ -12943,6 +13553,11 @@ calcRun();
     }
     const handleSelectedFile = (file) => {
       if (!file) return;
+      if (ffIsJointCase() && !ff.pendingAutofillApplicant) {
+        ff.autofillApplicantError = 'Select whose document this is before uploading.';
+        ffRender();
+        return;
+      }
       const ext = (file.name.split('.').pop() || '').toLowerCase();
       const allowed = ['pdf', 'png', 'jpg', 'jpeg'];
       if (!allowed.includes(ext)) {
@@ -12956,6 +13571,7 @@ calcRun();
         return;
       }
       ff.uploadError = '';
+      ff.autofillApplicantError = '';
       const categorySelect = scope.querySelector('.ff-upload-select');
       const documentCategory = categorySelect && categorySelect.value ? categorySelect.value : 'Other / general';
       // Every category gets a field-preview step (same UX as credit report), then extraction.
@@ -13029,6 +13645,7 @@ calcRun();
         <button type="button" class="ff-close-btn" style="position:static" data-ff-upload-close aria-label="Close">✕</button>
       </div>
       <div class="ff-upload-body">
+        ${ffWhoseDocumentHTML()}
         <div class="ff-upload-field-label">Document relates to</div>
         <select class="ff-upload-select">
           <option>Personal details</option>
@@ -13049,6 +13666,7 @@ calcRun();
           ${actionBtn}
           <input type="file" id="ff-upload-file-input" class="sr-only" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" style="position:absolute;width:1px;height:1px;opacity:0">
         </div>
+        <p class="ff-upload-fixtures-hint">Need a test file? <a href="/fixtures/prd26/" target="_blank" rel="noopener">Download sample PDFs</a> (passport, payslip, joint statement).</p>
         <div class="ff-upload-actions"><span class="ff-upload-empty">No documents uploaded yet</span><button type="button" class="ff-upload-skip" data-ff-upload-close>Skip for now</button></div>
       </div>
     </div></div>`;
@@ -13090,6 +13708,9 @@ calcRun();
     if (ff.showCreditReportPreview) {
       html += ffCreditReportPreviewHTML();
     }
+    if (ff.showAutofillReview) {
+      html += ffAutofillReviewHTML();
+    }
     if (stateForcesUploadModal || ff.showUploadModal) {
       html += ffUploadModalHTML();
     }
@@ -13123,7 +13744,7 @@ calcRun();
     }).join('');
     return `
       <div class="ff-section-label">${esc(page.s)}</div>
-      ${autoFillFailure ? `<div class="ff-state-banner"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l16 16"/><path d="M12 3a9 9 0 0 1 9 9"/><path d="M3 12a9 9 0 0 0 9 9"/></svg><div><strong>Document auto-fill unavailable</strong><span>We couldn\u2019t extract fields from your upload right now. You can continue manually \u2014 your progress is unaffected.</span></div></div>` : ''}
+      ${autoFillFailure ? `<div class="ff-state-banner"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l16 16"/><path d="M12 3a9 9 0 0 1 9 9"/><path d="M3 12a9 9 0 0 0 9 9"/></svg><div><strong>Document auto-fill unavailable</strong><span>${ff.lastAutofillError ? ffEscapeHtml(ff.lastAutofillError) : 'We couldn\u2019t extract fields from your upload right now.'} You can continue manually \u2014 your progress is unaffected. Prefer a clear text PDF (not a phone photo) — <a href="/fixtures/prd26/" target="_blank" rel="noopener">download sample docs</a>.</span></div></div>` : ''}
       ${questionsHtml}
       ${fieldValidationError ? `<div class="ff-inline-error"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>Please enter a valid value — must be a positive number.</div>` : ''}
       <div id="ff-action-row">

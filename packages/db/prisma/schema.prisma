@@ -227,6 +227,14 @@ enum RateEndWorkflowStatus {
   DISMISSED
 }
 
+/// PRD-20 Phase 2: deterministic lender screening outcomes (insert-only audit).
+enum LenderScreeningOutcome {
+  ELIGIBLE
+  DISCARDED
+  UNKNOWN
+  OVERRIDDEN
+}
+
 // ── Models ─────────────────────────────────────
 
 model Organisation {
@@ -257,6 +265,7 @@ model Organisation {
   existingMortgages        ExistingMortgage[]
   rateEndAlerts            RateEndAlert[]
   clientSurveyResponses    ClientSurveyResponse[]
+  lenderScreenings         CaseLenderScreening[]
 
   @@map("organisations")
 }
@@ -411,6 +420,10 @@ model Case {
   comparisonNote            String?
   existingProduct           Json?
 
+  // ── PRD-20 Phase 2: niche profile / lender screening ──
+  profileTags               String[]  @default([])
+  profileParams             Json?
+
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -431,6 +444,7 @@ model Case {
   protectionPolicies ProtectionPolicy[]
   fees               CaseFee[]
   surveyResponses    ClientSurveyResponse[]
+  lenderScreenings   CaseLenderScreening[]
 
   @@unique([orgId, referenceNumber])
   @@map("cases")
@@ -607,12 +621,48 @@ model LenderCriteria {
   acceptedEmploymentTypes String[]
   minCreditScore         Int?
   specialConditions      Json?
+  // PRD-20 Phase 2: structured niche rules (replace free-text specialConditions over time)
+  maxIncomeMultiple          Float?
+  incomeMultipleConditions   Json?
+  interestOnlyMinIncome      Float?
+  interestOnlyMinEquityPct   Float?
+  acceptsAdverseCredit       Boolean?
+  adverseCreditNotes         String?
+  acceptsForeignNationals    Boolean?
+  foreignNationalNotes       String?
+  rulesVerifiedAt            DateTime?
+  rulesSource                String?
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
   // NOTE: Global reference data — no orgId
 
   @@map("lender_criteria")
+}
+
+/// PRD-20 Phase 2: insert-only audit of lender screening for a case (BR-7/BR-8).
+/// Re-running screening creates a new batchId; earlier batches are retained.
+model CaseLenderScreening {
+  id             String                 @id @default(cuid())
+  orgId          String
+  caseId         String
+  batchId        String
+  lenderId       String?
+  lenderName     String
+  outcome        LenderScreeningOutcome
+  reasonCode     String?
+  reasonText     String
+  ruleSnapshot   Json?
+  overrideReason String?
+  createdAt      DateTime               @default(now())
+
+  organisation Organisation @relation(fields: [orgId], references: [id])
+  case         Case         @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  lender       Lender?      @relation(fields: [lenderId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, caseId, createdAt])
+  @@index([caseId, batchId])
+  @@map("case_lender_screenings")
 }
 
 // ── PRD-16: Lender directory ───────────────────────────────────────────────────
@@ -635,6 +685,7 @@ model Lender {
   productsConsidered ProductConsidered[]
   cases              Case[]              @relation("CaseLender")
   existingMortgages  ExistingMortgage[]
+  lenderScreenings   CaseLenderScreening[]
 
   @@map("lenders")
 }

@@ -23,6 +23,7 @@ import {
   PROTECTION_STATUS_LABELS,
   type ProtectionPolicyDraft,
 } from '@/lib/protection/protection-store';
+import { ClientFeedbackPanel } from '@/components/dashboard/clients/client-feedback-panel';
 
 const INSURERS = [
   'Aviva',
@@ -819,6 +820,9 @@ export function EditClientModal({
                   </ul>
                 )}
               </section>
+
+              {/* PRD-28 FR-1 — Feedback panel on the client account */}
+              <ClientFeedbackPanel clientId={clientId} compact />
 
               {error ? <p className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{error}</p> : null}
             </div>

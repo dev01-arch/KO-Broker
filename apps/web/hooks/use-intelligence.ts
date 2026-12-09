@@ -75,3 +75,19 @@ export function useCopyIntelligenceSnapshotToNotes() {
     },
   });
 }
+
+/** Admin-only BoE ingest trigger — never sends CRON_SECRET from the browser (PRD-27). */
+export function useRefreshBoeRates() {
+  const { getToken } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const token = (await getCachedSessionToken(getToken)) ?? '';
+      return intelligenceApi.refreshRates(token);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['intelligence'] });
+      void qc.invalidateQueries({ queryKey: ['system', 'health'] });
+    },
+  });
+}

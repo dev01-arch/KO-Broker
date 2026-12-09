@@ -31,6 +31,8 @@ export type IntelligenceRateCard = {
   id: string;
   label: string;
   subtitle: string;
+  /** BoE series code (e.g. IUMBV34) — shown for honest provenance (PRD-27). */
+  seriesCode?: string | null;
   valuePct: number | null;
   change12mPts: number | null;
   changeLabel: string | null;
@@ -44,6 +46,8 @@ export type IntelligenceFeedStatus = {
   label: string;
   cadence: string;
   lastRetrievedLabel: string | null;
+  isStale?: boolean;
+  lastError?: string | null;
 };
 
 export type IntelligenceOverview = {
@@ -54,6 +58,12 @@ export type IntelligenceOverview = {
   feeds: IntelligenceFeedStatus[];
   ratesStale: boolean;
   waitingForImport: boolean;
+  /** Shared BoE data-month label for the provenance strip (PRD-27 FR-1). */
+  boeDataMonth: string | null;
+  /** Shared BoE retrieval day for the provenance strip (PRD-27 FR-1). */
+  boeRetrievedLabel: string | null;
+  /** Whole days since last BoE feed success, when known. */
+  boeStaleDays: number | null;
 };
 
 export type IntelligenceCurrentRates = {

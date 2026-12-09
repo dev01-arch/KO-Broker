@@ -1841,6 +1841,28 @@ export interface HealthStatus {
   version: string;
 }
 
+type HealthStatusWire = Omit<HealthStatus, 'services'> & {
+  services?: {
+    db?: boolean;
+    ai?: boolean;
+    openrouter?: boolean;
+  };
+};
+
+function normalizeHealthStatus(raw: HealthStatusWire): HealthStatus {
+  return {
+    status: raw.status,
+    timestamp: raw.timestamp,
+    version: raw.version,
+    feeds: raw.feeds,
+    services: {
+      db: Boolean(raw.services?.db),
+      // Health route historically exposed `openrouter`; System Status reads `ai`.
+      ai: Boolean(raw.services?.ai ?? raw.services?.openrouter),
+    },
+  };
+}
+
 export interface WebhookAck {
   success: boolean;
   received?: boolean;
@@ -1896,15 +1918,17 @@ async function webhookFetch(path: string, body: unknown): Promise<WebhookAck> {
 
 export const systemApi = {
   async health(): Promise<HealthStatus> {
-    const json = await publicJsonFetch<HealthStatus>('/api/health');
-    if (json.status === 'degraded') {
+    const json = await publicJsonFetch<HealthStatusWire>('/api/health');
+    const normalized = normalizeHealthStatus(json);
+    if (normalized.status === 'degraded') {
       throw new ApiError('SERVICE_UNAVAILABLE', 'One or more core services are degraded', undefined, 503);
     }
-    return json;
+    return normalized;
   },
 
   async healthUnchecked(): Promise<HealthStatus> {
-    return publicJsonFetch<HealthStatus>('/api/health');
+    const json = await publicJsonFetch<HealthStatusWire>('/api/health');
+    return normalizeHealthStatus(json);
   },
 
   postEmailWebhook(input: EmailWebhookInput) {
@@ -2029,6 +2053,18 @@ export const portalApi = {
 // ─── Mortgage Intelligence (PRD-15) ───────────────────────────────────────────
 // Wire shapes come from @ko/types; intelligence-adapters maps them to view models.
 
+export type BoeRatesRefreshReport = {
+  feedStatus: 'success' | 'partial' | 'failure';
+  ranAt: string;
+  results: Array<{
+    series: string;
+    status: string;
+    error?: string;
+  }>;
+  staleDays?: number | null;
+  staleAlertSent?: boolean;
+};
+
 export const intelligenceApi = {
   async getOverview(token: string): Promise<IntelligenceOverview> {
     const res = await apiRequest<OverviewResponse>('/api/intelligence/overview', token);
@@ -2038,6 +2074,13 @@ export const intelligenceApi = {
   async getCurrentRates(token: string): Promise<IntelligenceCurrentRates> {
     const res = await apiRequest<CurrentRatesResponse>('/api/intelligence/rates/current', token);
     return toIntelligenceCurrentRates(res);
+  },
+
+  /** Admin-only — POST /api/intelligence/rates/refresh (PRD-27 FR-2 / FR-4). */
+  refreshRates(token: string) {
+    return apiRequest<BoeRatesRefreshReport>('/api/intelligence/rates/refresh', token, {
+      method: 'POST',
+    });
   },
 
   async getCasePreview(token: string, caseId: string): Promise<IntelligenceCasePreview> {

@@ -110,8 +110,16 @@ const OVERVIEW_FEEDS = [
   },
 ] as const;
 
+function daysSinceIso(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return null;
+  return Math.max(0, Math.floor((Date.now() - ms) / 86_400_000));
+}
+
 export function toIntelligenceOverview(res: OverviewResponse): IntelligenceOverview {
   const bySeries = new Map(res.rates.map((rate) => [rate.seriesId, rate]));
+  const boeFeed = res.feedStatuses.find((feed) => feed.feedId === 'BOE_RATES');
 
   const rates: IntelligenceRateCard[] = OVERVIEW_CARDS.map((card) => {
     const wire = bySeries.get(card.seriesId);
@@ -121,6 +129,7 @@ export function toIntelligenceOverview(res: OverviewResponse): IntelligenceOverv
       id: card.id,
       label: card.label,
       subtitle: card.subtitle,
+      seriesCode: card.seriesId,
       valuePct: wire?.value ?? null,
       change12mPts,
       changeLabel:
@@ -137,6 +146,15 @@ export function toIntelligenceOverview(res: OverviewResponse): IntelligenceOverv
     .filter((card) => card.change12mPts != null)
     .map((card) => `${card.label} ${formatDeltaPts(card.change12mPts!)}`);
 
+  const boeDataMonth =
+    rates.find((card) => card.id === 'bank_rate' && card.asAt)?.asAt ??
+    rates.find((card) => card.asAt)?.asAt ??
+    null;
+  const boeRetrievedLabel =
+    formatDay(boeFeed?.lastSuccessAt) ??
+    rates.find((card) => card.retrievedAt)?.retrievedAt ??
+    null;
+
   return {
     rates,
     signal: res.marketSignal,
@@ -151,10 +169,15 @@ export function toIntelligenceOverview(res: OverviewResponse): IntelligenceOverv
         label: feed.label,
         cadence: feed.cadence,
         lastRetrievedLabel: formatDay(wire?.lastSuccessAt),
+        isStale: wire?.isStale ?? false,
+        lastError: wire?.lastError ?? null,
       };
     }),
-    ratesStale: res.feedStatuses.some((feed) => feed.feedId === 'BOE_RATES' && feed.isStale),
+    ratesStale: Boolean(boeFeed?.isStale),
     waitingForImport: res.rates.length === 0,
+    boeDataMonth,
+    boeRetrievedLabel,
+    boeStaleDays: daysSinceIso(boeFeed?.lastSuccessAt),
   };
 }
 

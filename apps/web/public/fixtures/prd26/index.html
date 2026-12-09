@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PRD-26 autofill test documents</title>
+    <style>
+      :root {
+        --ink: #1a1f1c;
+        --muted: #5b645e;
+        --line: #d7ddd8;
+        --bg: #f3f6f3;
+        --card: #ffffff;
+        --accent: #0f6e56;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+        color: var(--ink);
+        background:
+          radial-gradient(circle at top left, rgba(15, 110, 86, 0.08), transparent 40%),
+          linear-gradient(180deg, #eef3ef 0%, var(--bg) 45%, #e8eee9 100%);
+        min-height: 100vh;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 48px 24px 72px;
+      }
+      h1 {
+        font-size: clamp(2rem, 4vw, 2.75rem);
+        letter-spacing: -0.03em;
+        margin: 0 0 8px;
+      }
+      p.lead {
+        color: var(--muted);
+        font-size: 1.05rem;
+        line-height: 1.5;
+        margin: 0 0 28px;
+        max-width: 42rem;
+      }
+      .panel {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        overflow: hidden;
+      }
+      a.row {
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        align-items: baseline;
+        padding: 16px 18px;
+        text-decoration: none;
+        color: inherit;
+        border-top: 1px solid var(--line);
+      }
+      a.row:first-child { border-top: 0; }
+      a.row:hover { background: #f7faf7; }
+      .name { font-weight: 700; }
+      .hint { color: var(--muted); font-size: 0.92rem; text-align: right; }
+      .note {
+        margin-top: 22px;
+        color: var(--muted);
+        font-size: 0.95rem;
+        line-height: 1.45;
+      }
+      .note strong { color: var(--accent); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>PRD-26 autofill fixtures</h1>
+      <p class="lead">
+        Download these text-based PDFs and upload them in Fact Find → Upload documents.
+        Choose the matching applicant (Client 1 / Client 2 / Joint) before applying.
+      </p>
+      <div class="panel">
+        <a class="row" href="./client1-pdd-test-passport.pdf" download>
+          <span class="name">client1-pdd-test-passport.pdf</span>
+          <span class="hint">Client 1 · Personal · Latest PDD TEST</span>
+        </a>
+        <a class="row" href="./client1-pdd-test-payslip.pdf" download>
+          <span class="name">client1-pdd-test-payslip.pdf</span>
+          <span class="hint">Client 1 · Employment / Income</span>
+        </a>
+        <a class="row" href="./client2-pdd-test-passport.pdf" download>
+          <span class="name">client2-pdd-test-passport.pdf</span>
+          <span class="hint">Client 2 · Personal · Partner PDD TEST</span>
+        </a>
+        <a class="row" href="./client2-pdd-test-payslip.pdf" download>
+          <span class="name">client2-pdd-test-payslip.pdf</span>
+          <span class="hint">Client 2 · Employment / Income</span>
+        </a>
+        <a class="row" href="./client1-passport-meera-patel.pdf" download>
+          <span class="name">client1-passport-meera-patel.pdf</span>
+          <span class="hint">Client 1 · Personal · Meera Patel</span>
+        </a>
+        <a class="row" href="./client1-payslip-meera-patel.pdf" download>
+          <span class="name">client1-payslip-meera-patel.pdf</span>
+          <span class="hint">Client 1 · Employment / Income</span>
+        </a>
+        <a class="row" href="./client2-passport-arjun-patel.pdf" download>
+          <span class="name">client2-passport-arjun-patel.pdf</span>
+          <span class="hint">Client 2 · Personal · Arjun Patel</span>
+        </a>
+        <a class="row" href="./client2-payslip-arjun-patel.pdf" download>
+          <span class="name">client2-payslip-arjun-patel.pdf</span>
+          <span class="hint">Client 2 · Employment / Income</span>
+        </a>
+        <a class="row" href="./joint-bank-statement-patel.pdf" download>
+          <span class="name">joint-bank-statement-patel.pdf</span>
+          <span class="hint">Joint · shared bank statement</span>
+        </a>
+      </div>
+      <p class="note">
+        Tip: for the open demo case use <strong>Latest PDD TEST</strong> as Client 1 and
+        <strong>Partner PDD TEST</strong> as Client 2. In upload, pick the matching applicant before
+        applying. Prefer these over phone photos or scanned image-only PDFs.
+      </p>
+    </main>
+  </body>
+</html>

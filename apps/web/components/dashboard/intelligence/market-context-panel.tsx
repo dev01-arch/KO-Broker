@@ -87,8 +87,8 @@ export function MarketContextPanel({
       <p className="mt-4 border-t border-[#E4E4E4] pt-3.5 text-[11.5px] leading-relaxed text-[#8b948d]">
         {rates?.asAt ? (
           <>
-            Benchmarks: Bank of England quoted household rates, as at {rates.asAt}. Not a product
-            rate.
+            Source: Bank of England, data for {rates.asAt}, retrieved{' '}
+            {rates.retrievedAt ?? '—'}. Not a product rate.
           </>
         ) : (
           <>
