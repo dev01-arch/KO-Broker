@@ -463,7 +463,7 @@ export const ENDPOINTS: EndpointDef[] = [
             { name: 'selectedRate', in: 'body', required: false, type: 'number', description: 'Selected interest rate %', example: 4.49 },
             { name: 'selectedFee', in: 'body', required: false, type: 'number', description: 'Product fee in GBP', example: 999 },
             { name: 'adviserNotes', in: 'body', required: false, type: 'string', description: 'Free-text adviser notes' },
-            { name: 'comparisonNote', in: 'body', required: false, type: 'string', description: 'Short justification note required when advancing or reporting with fewer than 3 compared products (PRD-20)' },
+            { name: 'comparisonNote', in: 'body', required: false, type: 'string', description: 'Optional short justification note when fewer than 3 compared products are recorded (PRD-20)' },
             { name: 'assignedAdviserId', in: 'body', required: false, type: 'string', description: 'Reassign to a different adviser' },
         ],
         responses: [
@@ -905,7 +905,7 @@ export const ENDPOINTS: EndpointDef[] = [
         method: 'POST',
         path: '/api/ai/generate-report',
         summary: 'Generate AI report',
-        description: 'Generates a new AI suitability report for a case. Validates preconditions (fact-find complete, recommended product selected, plus comparisonNote justification when fewer than 3 products are considered), constructs the prompt, calls OpenRouter, and stores the report as DRAFT.',
+        description: 'Generates a new AI suitability report for a case. Validates preconditions (fact-find complete, recommended product selected; comparisonNote is optional when fewer than 3 products are considered), constructs the prompt, calls OpenRouter, and stores the report as DRAFT.',
         auth: true,
         tags: ['AI'],
         params: [

@@ -3,7 +3,7 @@
  *
  * Generates a new AI suitability report for a case.
  * Validates preconditions (fact-find complete, recommended product selected,
- * plus comparisonNote if < 3 products considered), constructs the prompt,
+ * optional comparisonNote if < 3 products considered), constructs the prompt,
  * calls OpenRouter, and stores the report as DRAFT.
  */
 

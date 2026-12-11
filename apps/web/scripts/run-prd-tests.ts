@@ -78,8 +78,8 @@ const PRD_SUITES: PrdSuiteSpec[] = [
     businessProblem:
       'Brokers were forced to enter 3 mortgage products even when only 1 lender matched a specialist client.',
     whatTestsProve: [
-      'Only 1 recommended product is mandatory; fewer than 3 products becomes a non-blocking advisory warning when a short written reason is supplied.',
-      'Suitability report generation injects that shortfall reason into the AI prompt and emits warnings instead of blocking issues.',
+      'Only 1 recommended product is mandatory; fewer than 3 products becomes a non-blocking advisory warning. A short written reason is optional.',
+      'Suitability report generation injects any shortfall reason into the AI prompt and emits warnings instead of blocking issues.',
       'Codebase grep guard confirms no duplicate `"< 3 products"` gate was left behind anywhere in runtime backend code.',
     ],
     files: ['apps/web/lib/cases/prd20-research-rules.test.ts'],

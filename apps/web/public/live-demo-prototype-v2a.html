@@ -955,6 +955,8 @@ tbody tr:hover td{background:var(--surface)}
 #tab-case-detail .cd-stage-screen h3{margin:0 0 8px;font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:#18181b}
 #tab-case-detail .cd-stage-screen p{margin:0 0 10px;font-family:'DM Sans',sans-serif;font-size:13px;color:#52525b;line-height:1.45}
 #tab-case-detail .cd-stage-screen ul{margin:0 0 12px;padding-left:18px;font-family:'DM Sans',sans-serif;font-size:13px;color:#18181b;line-height:1.5}
+#tab-case-detail .cd-stage-screen .cd-stage-bullets{margin:0 0 14px;padding-left:18px;color:#52525b;list-style:disc}
+#tab-case-detail .cd-stage-screen .cd-stage-bullets li{margin:0 0 6px}
 /* PRD-18 milestone date cards (Application / Offer) */
 #tab-case-detail .cd-date-grid{display:grid;grid-template-columns:1fr;gap:14px;margin:14px 0 4px}
 @media(min-width:768px){
@@ -1041,6 +1043,8 @@ tbody tr:hover td{background:var(--surface)}
 #tab-case-detail .cd-client-docs{margin-top:16px;background:#fff;border:1px solid rgba(13,31,26,0.09);border-radius:16px;box-shadow:0 1px 3px rgba(0,0,0,0.04);padding:20px 24px 22px;box-sizing:border-box}
 #tab-case-detail .cd-client-docs h3{margin:0 0 6px;font-family:'Syne',sans-serif;font-size:16px;font-weight:700;color:#18181b}
 #tab-case-detail .cd-client-docs > p{margin:0 0 4px;font-family:'DM Sans',sans-serif;font-size:13px;color:#52525b;line-height:1.5}
+#tab-case-detail .cd-client-docs .cd-docs-bullets{margin:0 0 8px;padding-left:18px;font-family:'DM Sans',sans-serif;font-size:13px;color:#52525b;line-height:1.5;list-style:disc}
+#tab-case-detail .cd-client-docs .cd-docs-bullets li{margin:0 0 6px}
 #tab-case-detail .cd-doc-list{list-style:none;margin:12px 0 0;padding:0}
 #tab-case-detail .cd-doc-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 14px;padding:12px 0;border-bottom:1px solid #f4f4f5}
 #tab-case-detail .cd-doc-row:last-child{border-bottom:none}
@@ -1188,7 +1192,7 @@ tbody tr:hover td{background:var(--surface)}
 #tab-case-detail .cd-comp-check-item{display:flex;align-items:center;gap:14px;padding:14px 16px;border-bottom:1px solid #F0F0F2;font-family:'DM Sans',sans-serif;font-size:14px;font-weight:500;color:#18181b}
 #tab-case-detail .cd-comp-check-item:last-child{border-bottom:none}
 #tab-case-detail .cd-comp-check{appearance:none;width:20px;height:20px;border:1.5px solid #d4d4d8;border-radius:4px;background:#fff;cursor:pointer;flex-shrink:0;margin:0}
-#tab-case-detail .cd-comp-check:checked{background:#00B8D9;border-color:#00B8D9;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M2 6l3 3 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:12px}
+#tab-case-detail .cd-comp-check:checked{background:#0F6E56;border-color:#0F6E56;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M2 6l3 3 5-5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:center;background-size:12px}
 #tab-case-detail .cd-comp-msg-bar{display:flex;align-items:center;gap:12px;margin-bottom:20px}
 #tab-case-detail .cd-comp-msg-input{flex:1;padding:12px 16px;border:1px solid #EEEEEE;border-radius:999px;background:#F8F8F8;font-family:'DM Sans',sans-serif;font-size:14px;color:#18181b;outline:none}
 #tab-case-detail .cd-comp-msg-input::placeholder{color:#a1a1aa}
@@ -7501,7 +7505,7 @@ function caseStageScreenHtml(c, stageKey) {
       return `<div class="cd-stage-screen-head">
           <div>
             <h3 class="cd-stage-screen-title">Research</h3>
-            <p class="cd-stage-screen-sub">Use the <strong>Research — Product Transfer</strong> section above to record the same-lender offer and compare rate delta. Opening this screen does not move the case.</p>
+            <p class="cd-stage-screen-sub">Use the <strong>Research: Product Transfer</strong> section above to record the same-lender offer and compare rate delta. Opening this screen does not move the case.</p>
           </div>
           <span class="cd-stage-invariant">Opening or editing does not move the case stage</span>
         </div>
@@ -7512,13 +7516,18 @@ function caseStageScreenHtml(c, stageKey) {
         </ul>`;
     }
     const lines = products.length
-      ? `<ul>${products.map((p) => `<li>${escHtml(p.lenderName || 'Lender')} — ${escHtml(p.productName || 'Product')}${p.isSelected ? ' (recommended)' : ''}</li>`).join('')}</ul>`
+      ? `<ul>${products.map((p) => `<li>${escHtml(p.lenderName || 'Lender')}: ${escHtml(p.productName || 'Product')}${p.isSelected ? ' (recommended)' : ''}</li>`).join('')}</ul>`
       : '<p>No products recorded yet. Add at least one product and mark it as recommended. Comparing 3+ products is advisory.</p>';
     return `<h3>Research</h3>
-      <p>Record the products you considered. This screen is separate from Application and Offer. The research tick appears when a recommended product is selected. Comparing 3+ products is encouraged but optional — add a short justification note when advancing with fewer than 3. Opening this screen does not move the case.</p>
+      <p>Record the products you considered. This screen is separate from Application and Offer.</p>
+      <ul class="cd-stage-bullets">
+        <li>The research tick appears when a recommended product is selected.</li>
+        <li>Comparing 3+ products is encouraged but optional. A short justification note is also optional when advancing with fewer than 3.</li>
+        <li>Opening this screen does not move the case.</li>
+      </ul>
       <ul class="cd-comp-checklist">
         ${check(selectedOne, 'Recommended product selected')}
-        ${check(comparisonOk, '3+ products compared (' + products.length + '/3) — advisory')}
+        ${check(comparisonOk, '3+ products compared (' + products.length + '/3), advisory')}
       </ul>
       ${lines}
       <div data-ko-stage-products></div>`;
@@ -7546,7 +7555,7 @@ function caseStageScreenHtml(c, stageKey) {
         </div>
         <div>
           <div class="cd-info-kv-label">Platform assessment</div>
-          <div class="cd-info-kv-val">Decision in Principle (Platform assessment) is separate from lender AIP — generate from Client documents below.</div>
+          <div class="cd-info-kv-val">Decision in Principle (Platform assessment) is separate from lender AIP. Generate from Client documents below.</div>
         </div>
       </div>
       <div class="cd-date-grid cd-date-grid--2">
@@ -7738,7 +7747,7 @@ function clientDocumentsHtml(c) {
       ? ''
       : `<div class="cd-doc-helper"><span>Add an email address to enable this.</span>${clientId ? `<button type="button" class="cd-inline-edit-link"${editAttr}>Edit client</button>` : ''}</div>`;
     const dipPills = row.platformDip
-      ? `<span class="cd-dip-pill">Platform assessment — not a lender AIP</span>${
+      ? `<span class="cd-dip-pill">Platform assessment, not a lender AIP</span>${
           platformDipMeta && platformDipMeta.version
             ? `<span class="cd-dip-pill cd-dip-pill--ver">v${platformDipMeta.version} generated</span>`
             : ''
@@ -7748,8 +7757,8 @@ function clientDocumentsHtml(c) {
   }).join('') + surveyRowHtml(c, hasEmail, clientId, editAttr);
   const banner = hasEmail
     ? ''
-    : `<div class="cd-no-email-banner" role="status"><div class="cd-no-email-banner-left"><svg class="cd-no-email-banner-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 18 16.5H2L10 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v3.8M10 14.2v.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><strong>Email delivery unavailable — no email on file</strong><p>You can still generate documents locally (Research pack, ESIS, Platform assessment). Add an email address to enable sending documents or the feedback survey.</p></div></div>${clientId ? `<button type="button" class="cd-no-email-banner-btn"${editAttr}>Add email in Edit client →</button>` : ''}</div>`;
-  return `<div class="cd-client-docs"><h3>Client documents</h3><p>Initial disclosure and the customer privacy notice are emailed when the case is established. Generate the research pack, ESIS, and Platform Decision in Principle (assessment) from this case, then send them. The feedback survey emails the client a link. An uploaded ESIS still counts. A Platform assessment never completes the lender AIP checklist item.</p>${banner}<ul class="cd-doc-list">${body}</ul></div>`;
+    : `<div class="cd-no-email-banner" role="status"><div class="cd-no-email-banner-left"><svg class="cd-no-email-banner-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 2.5 18 16.5H2L10 2.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 8v3.8M10 14.2v.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><div><strong>Email delivery unavailable: no email on file</strong><p>You can still generate documents locally (Research pack, ESIS, Platform assessment). Add an email address to enable sending documents or the feedback survey.</p></div></div>${clientId ? `<button type="button" class="cd-no-email-banner-btn"${editAttr}>Add email in Edit client →</button>` : ''}</div>`;
+  return `<div class="cd-client-docs"><h3>Client documents</h3><ul class="cd-docs-bullets"><li>Initial disclosure and the customer privacy notice are emailed when the case is established.</li><li>Generate the research pack, ESIS, and Platform Decision in Principle (assessment) from this case, then send them.</li><li>The feedback survey emails the client a link.</li><li>An uploaded ESIS still counts. A Platform assessment never completes the lender AIP checklist item.</li></ul>${banner}<ul class="cd-doc-list">${body}</ul></div>`;
 }
 
 function caseAdvanceButtonHtml(c) {
@@ -8265,8 +8274,8 @@ function showStageGateModal(data) {
       detail: 'Recording three or more products is encouraged where suitable alternatives exist, but it no longer blocks Application.',
     },
     'Fewer than 3 products recorded. Add a short justification note explaining why before continuing.': {
-      title: 'Add a comparison justification note',
-      detail: 'Use the amber note on the Research products panel. That explanation appears in the suitability report.',
+      title: 'Comparison note is optional',
+      detail: 'Recording three or more products is encouraged. A short note on the Research products panel is optional and never blocks Application.',
     },
     'A selected product must be confirmed.': {
       title: 'Recommended product required',

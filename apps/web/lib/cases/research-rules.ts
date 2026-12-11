@@ -2,8 +2,9 @@
  * Shared research-stage comparison rules — PRD-20 Phase 1 (BR-1, BR-5).
  *
  * Single source of truth for research completion & report preconditions.
- * Only one recommended product is mandatory; comparing 3+ products is advisory,
- * requiring a short `comparisonNote` justification when fewer than 3 are recorded.
+ * Only one recommended product is mandatory; comparing 3+ products is advisory.
+ * A short `comparisonNote` may be recorded when fewer than 3 products are compared,
+ * but it is optional and never blocks advancing or report generation.
  */
 
 import { parseExistingProduct } from '@/lib/cases/product-transfer';
@@ -86,19 +87,17 @@ export function evaluateResearch(input: ResearchEvaluationInput): ResearchEvalua
     );
   }
 
-  // Comparison shortfall note is only required once a recommended product exists.
-  // Without a recommendation, the blocking modal asks only for that (PRD-20 FR-2).
+  // Comparison shortfall is advisory only. A written note is optional (never blocking).
   const belowComparisonMin = productsCount < RESEARCH_RULES.minComparisonProducts;
-  if (belowComparisonMin && !isProductTransfer && hasSelectedProduct) {
-    if (RESEARCH_RULES.comparisonIsMandatory) {
-      blocking.push(
-        `At least ${RESEARCH_RULES.minComparisonProducts} products must be considered and recorded.`,
-      );
-    } else if (!comparisonShortfallReason) {
-      blocking.push(
-        `Fewer than ${RESEARCH_RULES.minComparisonProducts} products recorded. Add a short justification note explaining why before continuing.`,
-      );
-    }
+  if (
+    belowComparisonMin &&
+    !isProductTransfer &&
+    hasSelectedProduct &&
+    RESEARCH_RULES.comparisonIsMandatory
+  ) {
+    blocking.push(
+      `At least ${RESEARCH_RULES.minComparisonProducts} products must be considered and recorded.`,
+    );
   }
 
   const advisoryMsg = evaluateComparisonAdvisory(productsCount);

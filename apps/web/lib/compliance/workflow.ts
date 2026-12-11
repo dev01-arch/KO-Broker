@@ -104,7 +104,7 @@ export async function verifyStageChecklist(
         }
         case 'RESEARCH': {
             // Single source of truth: at least 1 selected product is mandatory;
-            // fewer than 3 products requires a comparisonNote justification + advisory nudge.
+            // fewer than 3 products is advisory; comparisonNote is optional.
             const caseRecord = await deps.findResearchCase(caseId, orgId);
 
             if (!caseRecord) {

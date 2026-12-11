@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { useSendCaseSurvey, useClientSurveys } from '@/hooks/use-surveys';
 import { formatApiError } from '@/lib/api/client';
@@ -71,6 +72,12 @@ export function ClientFeedbackPanel({ clientId, compact = false, onOpenCase }: P
     null;
   const below = Boolean(latest?.belowExpected);
   const rows = latest ? answerRows(latest) : [];
+  const lowRows = rows.filter((row) => row.isLow);
+  const [showFullResponse, setShowFullResponse] = useState(false);
+
+  useEffect(() => {
+    setShowFullResponse(false);
+  }, [clientId, latest?.caseId, latest?.submittedAt]);
 
   return (
     <article
@@ -86,8 +93,8 @@ export function ClientFeedbackPanel({ clientId, compact = false, onOpenCase }: P
           {!compact ? (
             <>
               <h2 className="font-heading text-[17px] font-bold text-[#18181B]">Client Feedback</h2>
-              <p className="mt-0.5 text-[13px] text-[#52525B]">
-                Survey responses logged against this client account — no need to open the case or
+              <p className="mt-0.5 max-w-[62ch] text-[13px] text-[#52525B]">
+                Survey responses logged against this client account. No need to open the case or
                 download a <code className="font-mono text-[12px]">.txt</code> file.
               </p>
             </>
@@ -164,14 +171,15 @@ export function ClientFeedbackPanel({ clientId, compact = false, onOpenCase }: P
           {below ? (
             <div
               role="alert"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-[1.5px] border-[#FECDD3] bg-[#FFF1F2] px-4 py-3.5"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECDD3] bg-[#FFF1F2] px-4 py-3.5"
             >
-              <div>
+              <div className="max-w-[62ch]">
                 <strong className="block text-[13.5px] text-[#BE123C]">
-                  Below-expected score — adviser follow-up recommended
+                  Below-expected score: adviser follow-up recommended
                 </strong>
                 <p className="mt-0.5 text-[12.5px] text-[#881337]">
-                  Submitted {formatDay(latest.submittedAt)}. Review the full response below.
+                  Submitted {formatDay(latest.submittedAt)}. Summary below; open the full response when
+                  you need every answer.
                 </p>
               </div>
               <span className="inline-flex items-center rounded-full border border-[#FECDD3] bg-[#FFF1F2] px-2.5 py-0.5 text-[11.5px] font-bold text-[#BE123C]">
@@ -233,39 +241,75 @@ export function ClientFeedbackPanel({ clientId, compact = false, onOpenCase }: P
             </div>
           </div>
 
-          {latest.comment ? (
-            <blockquote
-              className={`rounded-r-[10px] border-l-[3px] px-4 py-3 text-[13.5px] italic text-[#18181B] ${
-                below
-                  ? 'border-[#BE123C] bg-[#FFF8F9]'
-                  : 'border-brand-teal-500 bg-[#F7FBF9]'
-              }`}
-            >
+          {below && lowRows.length > 0 ? (
+            <div className="rounded-xl border border-[#F0F0F2] bg-[#FAFAFA] px-4 py-3.5">
+              <p className="text-[11.5px] font-semibold uppercase tracking-wide text-[#71717A]">
+                Low marks summary
+              </p>
+              <ul className="mt-2 max-w-[62ch] list-disc space-y-1.5 pl-4 text-[13px] text-[#3F3F46]">
+                {lowRows.map((row) => (
+                  <li key={row.id}>
+                    <span>{row.label}: </span>
+                    <strong className="text-[#BE123C]">{row.value}</strong>
+                  </li>
+                ))}
+              </ul>
+              {latest.comment ? (
+                <p className="mt-3 max-w-[62ch] text-[13px] text-[#52525B]">
+                  Client comment:{' '}
+                  <span className="italic text-[#18181B]">
+                    “
+                    {latest.comment.length > 160
+                      ? `${latest.comment.slice(0, 157).trimEnd()}…`
+                      : latest.comment}
+                    ”
+                  </span>
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          {!below && latest.comment ? (
+            <blockquote className="rounded-r-[10px] border-l-[3px] border-brand-teal-500 bg-[#F7FBF9] px-4 py-3 text-[13.5px] italic text-[#18181B]">
               “{latest.comment}”
             </blockquote>
           ) : null}
 
           {rows.length > 0 ? (
-            <details className="overflow-hidden rounded-xl border border-[#E4E4E7]" open={below}>
-              <summary className="flex cursor-pointer list-none items-center justify-between bg-[#FAFAFA] px-4 py-3 text-[13px] font-bold text-brand-teal-700 [&::-webkit-details-marker]:hidden">
-                View full survey response ({rows.length} answers)
-                <span aria-hidden>▾</span>
-              </summary>
-              <div className="flex flex-col gap-2.5 border-t border-[#F0F0F2] px-4 py-3">
-                {rows.map((row) => (
-                  <div
-                    key={row.id}
-                    className="flex flex-wrap items-start justify-between gap-2 text-[13px]"
-                  >
-                    <span className="max-w-[70%] text-[#3F3F46]">{row.label}</span>
-                    <strong className={row.isLow ? 'text-[#BE123C]' : 'text-[#18181B]'}>
-                      {row.value}
-                      {row.isLow ? ' (Below expected)' : ''}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            </details>
+            <div className="overflow-hidden rounded-xl border border-[#E4E4E7]">
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center justify-between bg-[#FAFAFA] px-4 py-3 text-left text-[13px] font-bold text-brand-teal-700"
+                aria-expanded={showFullResponse}
+                onClick={() => setShowFullResponse((open) => !open)}
+              >
+                {showFullResponse
+                  ? 'Hide full survey response'
+                  : `View full survey response (${rows.length} answers)`}
+                <span aria-hidden>{showFullResponse ? '▴' : '▾'}</span>
+              </button>
+              {showFullResponse ? (
+                <div className="flex flex-col gap-2.5 border-t border-[#F0F0F2] px-4 py-3">
+                  {below && latest.comment ? (
+                    <blockquote className="rounded-r-[10px] border-l-[3px] border-[#BE123C] bg-[#FFF8F9] px-4 py-3 text-[13.5px] italic text-[#18181B]">
+                      “{latest.comment}”
+                    </blockquote>
+                  ) : null}
+                  {rows.map((row) => (
+                    <div
+                      key={row.id}
+                      className="flex flex-wrap items-start justify-between gap-2 text-[13px]"
+                    >
+                      <span className="max-w-[70%] text-[#3F3F46]">{row.label}</span>
+                      <strong className={row.isLow ? 'text-[#BE123C]' : 'text-[#18181B]'}>
+                        {row.value}
+                        {row.isLow ? ' (Below expected)' : ''}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
           ) : null}
 
           {payload && payload.surveys.length > 1 ? (

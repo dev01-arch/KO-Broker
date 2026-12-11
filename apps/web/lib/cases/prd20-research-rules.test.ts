@@ -41,7 +41,7 @@ function collectTsFiles(dir: string): string[] {
 }
 
 describe('PRD-20 research-rules (BR-1, BR-5)', () => {
-  it('defines minComparisonProducts=3 as advisory and blocks only missing selection or missing shortfall note', () => {
+  it('defines minComparisonProducts=3 as advisory and blocks only missing selection', () => {
     assert.equal(RESEARCH_RULES.minComparisonProducts, 3);
     assert.equal(RESEARCH_RULES.comparisonIsMandatory, false);
 
@@ -64,9 +64,9 @@ describe('PRD-20 research-rules (BR-1, BR-5)', () => {
       comparisonNote: '   ',
     });
     assert.equal(oneWithoutNote.hasSelectedProduct, true);
-    assert.equal(oneWithoutNote.blocking.length, 1);
-    assert.match(oneWithoutNote.blocking[0]!, /justification note/i);
+    assert.deepEqual(oneWithoutNote.blocking, []);
     assert.equal(oneWithoutNote.advisory.length, 1);
+    assert.equal(oneWithoutNote.comparisonShortfallReason, null);
 
     const oneWithNote = evaluateResearch({
       productsConsidered: [{ isSelected: true }],
@@ -91,7 +91,7 @@ describe('PRD-20 research-rules (BR-1, BR-5)', () => {
 });
 
 describe('PRD-20 verifyStageChecklist RESEARCH (BR-2, AC-1..AC-3)', () => {
-  it('moves 3-product rule to advisoryItems and unblocks 1 selected product with comparisonNote', async () => {
+  it('moves 3-product rule to advisoryItems and allows 1 selected product without comparisonNote', async () => {
     const withNoteDeps: VerifyStageChecklistDeps = {
       findResearchCase: async () => ({
         selectedProduct: 'Pepper 2Yr',
@@ -113,10 +113,10 @@ describe('PRD-20 verifyStageChecklist RESEARCH (BR-2, AC-1..AC-3)', () => {
         productsConsidered: [{ isSelected: true }],
       }),
     };
-    const blockedNoNote = await verifyStageChecklist('case-1', 'org-1', 'RESEARCH', noNoteDeps);
-    assert.equal(blockedNoNote.isComplete, false);
-    assert.equal(blockedNoNote.missingItems.length, 1);
-    assert.equal(blockedNoNote.advisoryItems.length, 1);
+    const passNoNote = await verifyStageChecklist('case-1', 'org-1', 'RESEARCH', noNoteDeps);
+    assert.equal(passNoNote.isComplete, true);
+    assert.deepEqual(passNoNote.missingItems, []);
+    assert.equal(passNoNote.advisoryItems.length, 1);
 
     const threeDeps: VerifyStageChecklistDeps = {
       findResearchCase: async () => ({
@@ -134,7 +134,7 @@ describe('PRD-20 verifyStageChecklist RESEARCH (BR-2, AC-1..AC-3)', () => {
 });
 
 describe('PRD-20 AI report generation, prompt & complianceCheck (BR-3, BR-4, AC-4, AC-5)', () => {
-  it('generates suitability report with 1 selected product + comparisonNote and embeds reason in prompt', async () => {
+  it('generates suitability report with 1 selected product and optional comparisonNote', async () => {
     const capturedPrompts: string[] = [];
     const baseCase = {
       id: 'case-1',
@@ -187,7 +187,8 @@ describe('PRD-20 AI report generation, prompt & complianceCheck (BR-3, BR-4, AC-
     assert.match(capturedPrompts[0]!, /Products considered \(1\):/);
     assert.match(capturedPrompts[0]!, /Single qualifying high-LTI lender for 6x multiple\./);
 
-    const blockedNoNote = await createAiReportForOrg(
+    capturedPrompts.length = 0;
+    const withoutNote = await createAiReportForOrg(
       'org-1',
       { caseId: 'case-1', templateType: 'REMORTGAGE' },
       {
@@ -195,7 +196,10 @@ describe('PRD-20 AI report generation, prompt & complianceCheck (BR-3, BR-4, AC-
         findCase: async () => ({ ...baseCase, comparisonNote: null }),
       },
     );
-    assert.equal('error' in blockedNoNote ? blockedNoNote.error : null, 'BUSINESS_RULE_VIOLATION');
+    assert.equal('error' in withoutNote, false);
+    assert.equal(capturedPrompts.length, 1);
+    assert.match(capturedPrompts[0]!, /Products considered \(1\):/);
+    assert.doesNotMatch(capturedPrompts[0]!, /Broker comparison shortfall justification/);
   });
 
   it('builds prompts cleanly and emits complianceCheck warning (not issue) when < 3 products', () => {

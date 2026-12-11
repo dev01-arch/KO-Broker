@@ -5198,7 +5198,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                 },
                 {
                   ok: products.length >= comparisonTarget,
-                  label: `${comparisonTarget}+ products compared (${products.length}/${comparisonTarget}) — advisory`,
+                  label: `${comparisonTarget}+ products compared (${products.length}/${comparisonTarget}), advisory`,
                 },
                 {
                   ok: hasNotes,
@@ -5388,14 +5388,16 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           : `
           <div style="display:flex;flex-direction:column;gap:16px">
             <div>
-              <h3 style="margin:0;font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:#18181b">Research Stage — Recommended vs Comparison Products</h3>
+              <h3 style="margin:0;font-family:'Syne',sans-serif;font-size:17px;font-weight:700;color:#18181b">Research Stage: Recommended vs Comparison Products</h3>
               <p style="margin:4px 0 0;font-size:13px;color:#52525B;line-height:1.45">
-                Only the recommended product is required to move to Application or generate a suitability report. Comparing 3+ products is encouraged as an advisory check.
-                ${ready && (!needsComparisonNote || hasComparisonNote) ? '<span style="color:#0F6E56;font-weight:600"> Ready to advance.</span>' : ''}
+                Only the recommended product is required to move to Application or generate a suitability report.
+              </p>
+              <p style="margin:6px 0 0;font-size:13px;color:#52525B;line-height:1.45">
+                Comparing 3+ products is encouraged as an advisory check.${ready ? ' <span style="color:#0F6E56;font-weight:600">Ready to advance.</span>' : ''}
               </p>
             </div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px">
-              <div style="border-radius:12px;padding:14px 16px;border:1.5px solid ${ready ? '#ABEFC6' : '#FECACA'};background:${ready ? '#F5FDF8' : '#FEF2F2'};display:flex;align-items:flex-start;gap:12px">
+              <div style="border-radius:12px;padding:14px 16px;border:1px solid ${ready ? '#ABEFC6' : '#FECACA'};background:${ready ? '#F5FDF8' : '#FEF2F2'};display:flex;align-items:flex-start;gap:12px">
                 <span style="width:24px;height:24px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;background:${ready ? '#16A34A' : '#DC2626'}">${ready ? '✓' : '!'}</span>
                 <div>
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -5405,27 +5407,27 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
                   <p style="margin:3px 0 0;font-size:12.5px;color:${ready ? '#52525B' : '#7F1D1D'}">${esc(selectedSummary)}</p>
                 </div>
               </div>
-              <div style="border-radius:12px;padding:14px 16px;border:1.5px solid #FDE68A;background:#FFFBEB;display:flex;align-items:flex-start;gap:12px">
-                <span style="width:24px;height:24px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;background:#D97706">i</span>
+              <div style="border-radius:12px;padding:14px 16px;border:1px solid #F0F0F2;background:#FFFCF5;display:flex;align-items:flex-start;gap:12px">
+                <span style="width:24px;height:24px;border-radius:50%;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;background:#0F6E56">i</span>
                 <div>
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <strong style="font-size:13.5px;color:#18181b">${comparisonTarget}+ products compared (${products.length}/${comparisonTarget})</strong>
-                    <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A">Recommended (Advisory)</span>
+                    <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#F4FBF8;color:#0F6E56;border:1px solid #ABEFC6">Recommended (Advisory)</span>
                   </div>
-                  <p style="margin:3px 0 0;font-size:12.5px;color:#78350F">Encouraged where suitable alternatives exist, but no longer blocks advancing.${profileTags.includes('ADVERSE_CREDIT') ? ' Adverse credit profile expects 1 comparison.' : ''}</p>
+                  <p style="margin:3px 0 0;font-size:12.5px;color:#52525B">Encouraged where suitable alternatives exist, but no longer blocks advancing.${profileTags.includes('ADVERSE_CREDIT') ? ' Adverse credit profile expects 1 comparison.' : ''}</p>
                 </div>
               </div>
             </div>
             ${
               needsComparisonNote
-                ? `<div data-ko-comparison-note-box style="border-radius:14px;padding:16px 18px;background:#FFFBEB;border:1.5px solid #F59E0B;display:flex;flex-direction:column;gap:10px">
+                ? `<div data-ko-comparison-note-box style="border-radius:14px;padding:16px 18px;background:#FFFCF5;border:1px solid #F0F0F2;display:flex;flex-direction:column;gap:10px">
                     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
-                      <strong style="font-size:14px;color:#92400E">⚠ Fewer than ${comparisonTarget} products recorded (${products.length} of ${comparisonTarget} recommended)</strong>
-                      <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#FFFBEB;color:#92400E;border:1px solid #FDE68A">Advisory · Note required to advance</span>
+                      <strong style="font-size:14px;color:#52525B">Fewer than ${comparisonTarget} products recorded (${products.length} of ${comparisonTarget} recommended)</strong>
+                      <span style="display:inline-flex;padding:2px 8px;border-radius:999px;font-size:10.5px;font-weight:700;background:#F4FBF8;color:#0F6E56;border:1px solid #ABEFC6">Advisory · Note optional</span>
                     </div>
-                    <p style="margin:0;font-size:13px;color:#78350F">Add a short note on why fewer than 3 products were compared (this explanation appears in the suitability report).</p>
-                    <textarea data-ko-comparison-note rows="2" placeholder="e.g. Client has a historic default within 24 months; Pepper Money is the only lender whose criteria fit at 75% LTV." style="width:100%;min-height:64px;padding:10px 12px;border-radius:10px;border:1px solid ${hasComparisonNote ? '#E4E4E7' : '#F59E0B'};background:#fff;color:#18181b;font-size:14px;font-family:inherit;resize:vertical">${esc(caseRes.data.comparisonNote ?? '')}</textarea>
-                    <p data-ko-comparison-note-status style="margin:0;font-size:12px;color:#71717a;min-height:16px">${hasComparisonNote ? 'Justification saved on the case.' : 'Required before advancing with fewer than 3 products.'}</p>
+                    <p style="margin:0;font-size:13px;color:#52525B">Optionally add a short note on why fewer than 3 products were compared. If provided, it appears in the suitability report.</p>
+                    <textarea data-ko-comparison-note rows="2" placeholder="e.g. Client has a historic default within 24 months; Pepper Money is the only lender whose criteria fit at 75% LTV." style="width:100%;min-height:64px;padding:10px 12px;border-radius:10px;border:1px solid #E4E4E7;background:#fff;color:#18181b;font-size:14px;font-family:inherit;resize:vertical">${esc(caseRes.data.comparisonNote ?? '')}</textarea>
+                    <p data-ko-comparison-note-status style="margin:0;font-size:12px;color:#71717a;min-height:16px">${hasComparisonNote ? 'Justification saved on the case.' : ''}</p>
                   </div>`
                 : ''
             }
@@ -5491,7 +5493,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           statusEl.style.color = color;
         };
 
-        // PRD-20: persist comparison shortfall justification (required to advance when < 3 products).
+        // PRD-20: persist optional comparison shortfall justification when < 3 products.
         const comparisonNoteEl = panel.querySelector<HTMLTextAreaElement>('[data-ko-comparison-note]');
         const comparisonNoteStatus = panel.querySelector<HTMLElement>('[data-ko-comparison-note-status]');
         if (comparisonNoteEl) {
@@ -5501,7 +5503,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
             if (next === lastSaved) return;
             if (comparisonNoteStatus) {
               comparisonNoteStatus.textContent = 'Saving justification…';
-              comparisonNoteStatus.style.color = '#f59e0b';
+              comparisonNoteStatus.style.color = '#71717a';
             }
             try {
               const t = await getCachedSessionToken(() => getTokenRef.current());
@@ -5518,10 +5520,10 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
               if (comparisonNoteStatus) {
                 comparisonNoteStatus.textContent = lastSaved
                   ? 'Justification saved on the case.'
-                  : 'Required before advancing with fewer than 3 products.';
+                  : '';
                 comparisonNoteStatus.style.color = '#71717a';
               }
-              comparisonNoteEl.style.borderColor = lastSaved ? '#E4E4E7' : '#F59E0B';
+              comparisonNoteEl.style.borderColor = '#E4E4E7';
             } catch (err) {
               if (comparisonNoteStatus) {
                 comparisonNoteStatus.textContent = formatApiError(err, {
