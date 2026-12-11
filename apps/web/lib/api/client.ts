@@ -529,6 +529,7 @@ export interface CreateClientInput {
   referredToCompany?: string;
   assignedMemberId?: string;
   insurerName?: string;
+  status?: ClientStatus;
 }
 
 export interface UpdateClientInput {
@@ -848,11 +849,9 @@ export const clientsApi = {
   },
 
   create(token: string, input: CreateClientInput) {
-    return apiFetch<Pick<Client, 'id' | 'referenceNumber' | 'firstName' | 'lastName' | 'email'>>(
-      '/api/clients',
-      token,
-      { method: 'POST', body: JSON.stringify(input) },
-    );
+    return apiFetch<
+      Pick<Client, 'id' | 'referenceNumber' | 'firstName' | 'lastName' | 'email' | 'status'>
+    >('/api/clients', token, { method: 'POST', body: JSON.stringify(input) });
   },
 
   import(token: string, input: ImportClientsInput) {

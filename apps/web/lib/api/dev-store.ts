@@ -407,6 +407,7 @@ export const devStore = {
     referredToCompany?: string;
     assignedMemberId?: string;
     insurerName?: string;
+    status?: 'PROSPECT' | 'ACTIVE' | 'INACTIVE';
   }) {
     const clientType = input.clientType ?? 'INDIVIDUAL';
     const isCompany = clientType === 'COMPANY';
@@ -447,7 +448,7 @@ export const devStore = {
         referredToCompany,
         assignedMemberId: input.assignedMemberId,
         insurerName: input.insurerName,
-        status: 'PROSPECT',
+        status: input.status ?? 'PROSPECT',
         isVulnerable: false,
         portalEnabled: false,
         createdAt: new Date().toISOString(),

@@ -392,6 +392,7 @@ export const CreateClientSchema = z
     referredToCompany: z.string().optional(),
     assignedMemberId: z.string().optional(),
     insurerName: z.string().optional(),
+    status: ClientStatusSchema.optional().default('PROSPECT'),
   })
   .superRefine((data, ctx) => {
     if (data.clientType === 'COMPANY') {

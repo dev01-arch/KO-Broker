@@ -27,9 +27,23 @@ export interface OpenRouterChatResponse {
   error?: { message: string };
 }
 
+/** Retired OpenRouter model IDs → current replacement. */
+const OPENROUTER_MODEL_ALIASES: Record<string, string> = {
+  'google/gemini-2.5-flash': 'google/gemini-3.8-flash',
+  'google/gemini-2.0-flash': 'google/gemini-3.8-flash',
+  'google/gemini-flash-1.5': 'google/gemini-3.8-flash',
+};
+
+const DEFAULT_OPENROUTER_MODEL = 'google/gemini-3.8-flash';
+
+function resolveOpenRouterModel(raw?: string | null): string {
+  const requested = raw?.trim() || DEFAULT_OPENROUTER_MODEL;
+  return OPENROUTER_MODEL_ALIASES[requested] ?? requested;
+}
+
 function getOpenRouterConfig() {
   const apiKey = process.env.OPENROUTER_API_KEY?.trim();
-  const model = process.env.OPENROUTER_MODEL?.trim() || 'google/gemini-3.8-flash';
+  const model = resolveOpenRouterModel(process.env.OPENROUTER_MODEL);
   if (!apiKey) {
     throw new Error('OPENROUTER_API_KEY is not configured');
   }
@@ -44,7 +58,7 @@ export async function openRouterChatCompletion(
   request: Omit<OpenRouterChatRequest, 'model'> & { model?: string },
 ): Promise<string> {
   const { apiKey, model: defaultModel } = getOpenRouterConfig();
-  const model = request.model ?? defaultModel;
+  const model = resolveOpenRouterModel(request.model ?? defaultModel);
 
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',

@@ -52,7 +52,7 @@ function toClientSummary(
     isReferred: input.isReferred ?? false,
     referredToCompany: input.referredToCompany,
     insurerName: input.insurerName,
-    status: 'PROSPECT',
+    status: input.status ?? 'PROSPECT',
     isVulnerable: false,
     assignedMember: null,
     _count: { cases: 0, messages: 0 },

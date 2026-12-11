@@ -287,6 +287,7 @@ export async function createClientForOrg(
     referredToCompany?: string;
     assignedMemberId?: string;
     insurerName?: string;
+    status?: 'PROSPECT' | 'ACTIVE' | 'INACTIVE';
   },
   options?: { skipEmails?: boolean },
 ) {
@@ -302,6 +303,7 @@ export async function createClientForOrg(
     !isCompany && !isReferred && input.insurerName?.trim()
       ? input.insurerName.trim()
       : undefined;
+  const status = input.status ?? 'PROSPECT';
 
   let assignedMember: {
     id: string;
@@ -365,6 +367,7 @@ export async function createClientForOrg(
           referredToCompany,
           assignedMemberId: input.assignedMemberId,
           insurerName,
+          status,
         },
         select: {
           id: true,
@@ -374,6 +377,7 @@ export async function createClientForOrg(
           email: true,
           companyName: true,
           clientType: true,
+          status: true,
         },
       });
 
@@ -395,7 +399,7 @@ export async function createClientForOrg(
     } catch (error) {
       if (isPrismaUniqueConflict(error, 'referenceNumber') && attempt < 4) continue;
       if (!shouldUseDevStore(error)) throw error;
-      const client = devStore.createClient(orgId, { ...input, email });
+      const client = devStore.createClient(orgId, { ...input, email, status });
       const created = {
         id: client.id,
         referenceNumber: client.referenceNumber,
@@ -404,6 +408,7 @@ export async function createClientForOrg(
         email: client.email,
         companyName: client.companyName,
         clientType: client.clientType,
+        status: client.status,
       };
       if (options?.skipEmails) {
         return { client: created };

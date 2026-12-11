@@ -3058,7 +3058,7 @@ export function LiveDemoPage({ homeHref = '/' }: LiveDemoPageProps) {
           isReferred: payload.isReferred ?? false,
           referredToCompany: payload.referredToCompany,
           insurerName: payload.insurerName,
-          status: 'PROSPECT',
+          status: payload.status ?? created.status ?? 'PROSPECT',
           isVulnerable: false,
           assignedMember: adviser
             ? {
